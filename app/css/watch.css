@@ -1,0 +1,45 @@
+/* v1.7 /v: read-only viewer. Pane and minimap rules mirror present.css. */
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+[hidden] { display:none !important; }
+html, body { margin:0; height:100%; background:#0d0f10; color:#fff; overflow:hidden; overscroll-behavior:none; }
+body { --bg:#0d0f10; --line:rgba(255,255,255,.13); --muted:#a7adb5; font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; }
+.stage { position:fixed; inset:env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); display:flex; }
+.stage > div { flex:1 1 0; min-width:0; min-height:0; }
+.stage.compare { gap:4px; background:var(--line); }
+.stage.compare > div { background:var(--bg); }
+@media (orientation:portrait) { .stage.compare { flex-direction:column; } }
+.pane { position:relative; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; }
+.frame { position:absolute; transform-origin:50% 50%; will-change:transform; }
+.frame.anim { transition:transform .25s ease; }
+.frame canvas.hl.mult { mix-blend-mode:multiply; }
+.frame img, .frame canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.pane canvas.laser { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3; }
+.pane-msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:18px; pointer-events:none; }
+.minimap { position:absolute; z-index:4; right:12px; bottom:12px; display:flex; align-items:flex-end; gap:6px; flex-direction:row-reverse; }
+.mm-box { position:relative; padding:5px; border-radius:10px; overflow:hidden; background:rgba(0,0,0,.6); border:1px solid rgba(255,255,255,.22); touch-action:none; }
+.mm-box canvas { display:block; }
+.mm-rect { position:absolute; margin:5px; border:2px solid #fff; box-shadow:0 0 0 9999px rgba(0,0,0,.35); pointer-events:none; border-radius:2px; }
+.zoom-chip { min-height:44px; min-width:44px; padding:0 10px; border-radius:999px; border:1px solid rgba(255,255,255,.22); background:rgba(0,0,0,.6); color:#fff; font:700 13px/1 system-ui, sans-serif; }
+.blank { position:fixed; inset:0; background:#000; }
+.box { position:fixed; inset:0; margin:auto; width:min(100% - 40px, 380px); height:max-content; text-align:center; display:flex; flex-direction:column; gap:18px; }
+body:not([data-state=live]) .stage { visibility:hidden; }
+body:not([data-state=blank]) .blank, body:not([data-state=msg]) #msg, body:not([data-state=code]) #enter { display:none; }
+.brand { display:flex; align-items:center; justify-content:center; gap:9px; margin:0; font-size:26px; letter-spacing:-.02em; }
+h2 { margin:0; font-size:22px; line-height:1.25; }
+p { margin:0; }
+.muted { color:var(--muted); }
+form { display:flex; flex-direction:column; gap:14px; }
+#code { width:100%; padding:14px; border-radius:14px; border:2px solid #3a4046; background:#1b1f22; color:#fff; text-align:center; font:700 30px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:.08em; }
+#code::placeholder { font:500 19px/1.9 system-ui, sans-serif; letter-spacing:0; color:#8b929a; }
+#code:focus { outline:0; border-color:#5b9bff; }
+.err { color:#ffb4a8; }
+.btn { min-height:52px; border-radius:14px; border:0; background:#2a2f33; color:#fff; font-family:inherit; font-size:17px; font-weight:600; line-height:1; cursor:pointer; }
+.btn.primary { background:#f1f2f4; color:#16181a; }
+.btn:disabled { opacity:.5; }
+.off { position:fixed; top:calc(10px + env(safe-area-inset-top, 0px)); left:50%; transform:translateX(-50%); padding:8px 16px; border-radius:999px; background:rgba(0,0,0,.75); border:1px solid var(--line); font-size:14px; }
+/* following the teacher's zoom: no minimap; the button shows while looking around */
+body:not(.free) .minimap { display:none; }
+.follow { position:fixed; z-index:6; left:50%; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); min-height:48px; padding:0 22px; border-radius:999px; border:0; background:#f1f2f4; color:#16181a; box-shadow:0 4px 18px rgba(0,0,0,.45); font-family:inherit; font-size:16px; font-weight:600; line-height:1; white-space:nowrap; cursor:pointer; }
+body:not([data-state=live]) .follow { display:none; }
+@media (max-width:560px) { body.free .follow { left:16px; transform:none; } }
+.spot { position:absolute; pointer-events:none; box-shadow:0 0 0 9999px rgba(0,0,0,.45); transition:left .25s ease, top .25s ease, width .25s ease, height .25s ease; }

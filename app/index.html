@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en" data-theme="charcoal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2124">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="referrer" content="no-referrer">
+<title>Cast</title>
+<meta name="description" content="Snap student work on your phone and show it on the classroom screen in seconds. Annotate, compare and discuss. No app to install.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cast">
+<meta property="og:title" content="Cast: show student work on the big screen">
+<meta property="og:description" content="Snap student work on your phone and show it on the classroom screen in seconds. Annotate, compare and discuss. No app to install.">
+<meta property="og:url" content="https://cast.example.com/">
+<meta property="og:image" content="https://cast.example.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Cast: a phone photo of student work shown on a classroom screen">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Cast: show student work on the big screen">
+<meta name="twitter:description" content="Snap student work on your phone and show it on the classroom screen in seconds. Annotate, compare and discuss. No app to install.">
+<meta name="twitter:image" content="https://cast.example.com/og.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="css/present.css">
+<script type="module" src="js/present/main.js"></script>
+</head>
+<body>
+
+<main id="gate" class="gate">
+  <header id="who" class="gate-bar" hidden>
+    <button id="gateGuide" class="gate-icon" type="button" title="Guide" aria-label="Guide"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 014.8.9c0 1.7-2.4 2.2-2.4 3.6"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></svg></button>
+    <button id="gateSettings" class="gate-icon" type="button" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg></button>
+    <div class="acct">
+      <button id="acctBtn" class="acct-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="acctMenu" title="Account"><span id="whoAvatar" class="avatar" aria-hidden="true"></span><span id="whoName" class="acct-name"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div id="acctMenu" class="acct-menu" role="group" aria-label="Account" hidden>
+        <div class="acct-head"><span id="acctAvatar" class="avatar lg" aria-hidden="true"></span><div><strong id="acctName"></strong><span id="acctEmail"></span></div></div>
+        <span id="activityGate" hidden><button id="activityLink" class="menu-item" type="button">Activity</button></span>
+        <button id="signoutBtn" class="menu-item" type="button">Sign out</button>
+      </div>
+    </div>
+  </header>
+  <div class="gate-card">
+    <h1 class="brand"><img src="/favicon.svg" alt="" width="40" height="40"> Cast</h1>
+    <p class="gate-sub">Snap student work on your phone. It shows here.</p>
+    <p id="gateMsg" class="gate-msg" hidden></p>
+    <div id="gateBusy" class="gate-busy">Loading…</div>
+    <div class="signin-row">
+    <a id="signinBtn" class="btn big primary" href="/auth/login" hidden>Sign in with Google</a>
+    <div id="linkBox" class="link-box" hidden>
+      <span class="link-or">or sign in with your phone</span>
+      <div id="linkQr" class="link-qr"></div>
+      <div id="linkNumWrap" class="link-num" hidden><span id="linkNum" aria-live="polite"></span></div>
+      <button id="linkAgain" class="btn" type="button" hidden>Show QR code</button>
+      <p id="linkHint" class="link-hint" aria-live="polite"></p>
+    </div>
+    </div>
+    <button id="startBtn" class="btn big primary" type="button" hidden>Start session</button>
+    <button id="retryBtn" class="btn big" type="button" hidden>Try again</button>
+  </div>
+  <section id="gateAbout" class="gate-about" aria-label="What Cast does" hidden>
+    <ul class="feat">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="7" height="13" rx="1.5"/><rect x="12" y="4" width="10" height="10" rx="1.5"/><path d="M6 21h0M15 17h4M17 14v3M9.5 11.5H12"/></svg>
+        <h2>Phone to big screen</h2><p>Take photos with your phone's camera, tap Choose photos, and they appear on the classroom screen in seconds. No app to install.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5"/><path d="M16 11l2 2 4-4"/></svg>
+        <h2>Students send too</h2><p>Phones join with a QR code or a 6-digit code. You approve each one, and student photos wait in your Inbox until you choose to show them.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg>
+        <h2>Mark it up</h2><p>Pen, highlighter, shapes, text and a laser pointer. Rotate, zoom, compare two pieces of work side by side, or start a blank board.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>
+        <h2>Nothing kept</h2><p>Sessions end after 4 hours and every photo is deleted. Save a ZIP first if you want to keep them.</p></li>
+    </ul>
+    <p class="feat-foot">Works with iPhone and Android phones, on any laptop, iPad or classroom display.</p>
+  </section>
+</main>
+
+<div id="app" class="app" hidden>
+  <div id="stage" class="stage"><div id="paneA"></div></div>
+  <div id="blank" class="blank" hidden></div>
+
+  <section id="empty" class="empty" hidden>
+    <div id="emptyIdle" class="empty-box">
+      <p>No photos yet</p>
+      <button class="btn" type="button" data-act="add">Add device</button>
+    </div>
+    <div id="emptyReady" class="empty-box ready" hidden>
+      <p class="ready-big">Ready — take a photo on your phone</p>
+      <p class="ready-sub">or press N for a board</p>
+    </div>
+  </section>
+
+  <section id="add" class="add" hidden aria-label="Add device">
+    <div class="add-card">
+      <div id="qrBig" class="qr-big"></div>
+      <div class="add-info">
+        <h2>Add a device</h2>
+        <p class="add-hint">Scan, or go to</p>
+        <p id="joinUrl" class="join-url"></p>
+        <p id="joinCode" class="join-code" aria-label="Join code"></p>
+        <p class="add-hint small">or enter this code at <span id="joinUrlPlain"></span></p>
+        <p id="camsLine" class="cams-line">No devices yet</p>
+        <div class="add-row">
+          <button class="switch join-toggle" type="button" role="switch" aria-checked="true">Joining open</button>
+          <button id="addClose" class="btn primary" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <button id="newPill" class="new-pill" type="button" hidden></button>
+
+  <header id="top" class="chrome top">
+    <span class="brand small"><img src="/favicon.svg" alt="" width="22" height="22"> Cast</span>
+    <span id="counter" class="counter"></span>
+    <span id="curName" class="cur-name"></span>
+    <span class="spacer"></span>
+    <span id="camsTop" class="pill"></span>
+    <button id="watchChip" class="watch-chip" type="button" title="Class is watching this screen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span id="watchN"></span></button>
+    <span id="timeChip" class="time-chip" hidden>
+      <span id="timeLeft" role="timer" title="Time until the session ends"></span>
+      <button id="chipZip" class="chip-btn" type="button">Save ZIP</button>
+      <button id="chipExtend" class="chip-btn" type="button">+1 hour</button>
+    </span>
+    <button id="guideBtn" class="hbtn" type="button" title="Guide (?)" aria-label="Guide" aria-pressed="false" aria-controls="guide">?</button>
+    <span id="dot" class="dot wait" role="status" aria-label="Connecting"></span>
+  </header>
+
+  <div id="penbar" class="penbar" hidden role="toolbar" aria-label="Pen bar" data-dock="left">
+    <button class="tbtn" id="toolHand" type="button" aria-pressed="false" title="Hand: move and zoom (V)" aria-label="Hand"><svg viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 013 0V12M11 11.5V4.5a1.5 1.5 0 013 0V12M14 11.5V6a1.5 1.5 0 013 0v7.5"/><path d="M17 10.5a1.5 1.5 0 013 0V15a6 6 0 01-6 6h-1.5a6 6 0 01-4.9-2.5L4.3 14.6a1.5 1.5 0 012.3-1.9L8 14"/></svg></button>
+    <button class="tbtn" id="toolPen" type="button" aria-pressed="true" title="Pen" aria-label="Pen tool"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg></button>
+    <button class="tbtn" id="toolHl" type="button" aria-pressed="false" title="Highlighter (H)" aria-label="Highlighter"><svg viewBox="0 0 24 24"><path d="M9 15l-3 3h5l1-1"/><path d="M9 15l8-8 3 3-8 8z"/><path d="M4 21h16"/></svg></button>
+    <button class="tbtn adv-only" id="shapesBtn" type="button" aria-pressed="false" aria-expanded="false" aria-controls="shapeMenu" title="Shapes and text (L A ⇧R E T)" aria-label="Shapes"><span class="sh-ico"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="10" height="9" rx="1"/><circle cx="16" cy="8" r="5"/></svg></span></button>
+    <button class="tbtn adv-only" id="toolLaser" type="button" aria-pressed="false" title="Laser pointer (K)" aria-label="Laser pointer"><svg viewBox="0 0 24 24"><circle cx="17" cy="7" r="3"/><path d="M3 21l11-11"/><path d="M17 1.5v1.5M22.5 7H21M20.9 3.1l-1 1"/></svg></button>
+    <button class="tbtn size-btn adv-only" id="sizeBtn" type="button" title="Pen size: S, M, L" aria-label="Pen size M"><b>M</b></button>
+    <span class="sep"></span>
+    <span id="swatches" class="swatches"></span>
+    <button class="tbtn" id="bgBtn" type="button" title="Board background" aria-label="Board background" aria-expanded="false" aria-controls="bgPicker" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M8 4v16"/></svg></button>
+    <span class="sep"></span>
+    <button class="tbtn" id="undoBtn" type="button" title="Undo (Ctrl/⌘+Z)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
+    <button class="tbtn adv-only" id="redoBtn" type="button" title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
+    <button class="tbtn adv-only" id="clearBtn" type="button" title="Clear all ink on this item (undoable)" aria-label="Clear ink"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+    <button class="tbtn done" id="penDone" type="button" title="Done (P)">Done</button>
+    <span class="sep adv-only"></span>
+    <button class="tbtn adv-only" id="dockBtn" type="button" title="Move the pen bar" aria-label="Pen bar position" aria-expanded="false" aria-controls="dockMenu"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg></button>
+    <button class="tbtn adv-only" id="penCollapse" type="button" aria-label="Collapse pen bar" aria-expanded="true" title="Collapse"><svg class="pc-arrow" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span class="pc-tool"></span><i class="pc-dot"></i></button>
+  </div>
+  <div id="dockMenu" class="dock-menu" hidden role="group" aria-label="Pen bar positions">
+    <button class="btn small" type="button" data-dock="left" aria-label="Dock left">Left</button>
+    <button class="btn small" type="button" data-dock="right" aria-label="Dock right">Right</button>
+    <button class="btn small" type="button" data-dock="top" aria-label="Dock top">Top</button>
+    <button class="btn small" type="button" data-dock="bottom" aria-label="Dock bottom">Bottom</button>
+  </div>
+
+  <div id="shapeMenu" class="dock-menu shape-menu" hidden role="group" aria-label="Shape tools" data-dock="left">
+    <button class="tbtn" type="button" data-shape="line" aria-label="Line" title="Line (L)"><svg viewBox="0 0 24 24"><path d="M4 20L20 4"/></svg></button>
+    <button class="tbtn" type="button" data-shape="arrow" aria-label="Arrow" title="Arrow (A)"><svg viewBox="0 0 24 24"><path d="M4 20L20 4M11 4h9v9"/></svg></button>
+    <button class="tbtn" type="button" data-shape="rect" aria-label="Rectangle" title="Rectangle (Shift+R)"><svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12" rx="1"/></svg></button>
+    <button class="tbtn" type="button" data-shape="ellipse" aria-label="Ellipse" title="Ellipse (E)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6.5"/></svg></button>
+    <button class="tbtn" type="button" data-shape="text" aria-label="Text" title="Text (T)"><svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg></button>
+  </div>
+
+  <div id="bgPicker" class="bg-picker" hidden role="group" aria-label="Board backgrounds"></div>
+
+  <div id="viewPop" class="fit-pop" hidden role="group" aria-label="View options">
+    <button class="vbtn" type="button" data-fit="fit" aria-label="Fit" title="Fit (0)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><rect x="7.5" y="8.5" width="9" height="7" rx="1"/></svg><span>Fit</span></button>
+    <button class="vbtn" type="button" data-fit="width" aria-label="Fit width" title="Fit width (W)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M20 5v14M7.5 12h9M10.5 9l-3 3 3 3M13.5 9l3 3-3 3"/></svg><span>Width</span></button>
+    <button class="vbtn" type="button" data-fit="height" aria-label="Fit height" title="Fit height (Shift+H)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M5 20h14M12 7.5v9M9 10.5l3-3 3 3M9 13.5l3 3 3-3"/></svg><span>Height</span></button>
+    <button class="vbtn" type="button" data-fit="actual" aria-label="Actual size" title="Actual size (1)"><b class="vtxt" aria-hidden="true">1:1</b><span>100%</span></button>
+    <span class="vsep"></span>
+    <button class="vbtn" type="button" data-view="rotate" aria-label="Rotate" title="Rotate (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.5 4v4.5H15"/></svg><span>Rotate</span></button>
+    <span class="vsep"></span>
+    <button class="vbtn" type="button" data-view="fs" aria-label="Full screen" aria-pressed="false" title="Full screen (F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Full screen</span></button>
+  </div>
+
+  <div id="pickbar" class="pickbar" hidden>
+    <span id="pickText">Pick a second photo to compare</span>
+    <button id="pickCancel" class="btn" type="button">Cancel</button>
+  </div>
+
+  <section id="grid" class="grid-view" hidden aria-label="All items">
+    <div class="grid-head">
+      <h2 id="gridTitle">All items</h2>
+      <p id="gridHint" class="fine">Drag to reorder. Shift- or ⌘-click to select.</p>
+      <span class="spacer"></span>
+      <button id="gridSelect" class="btn" type="button" aria-pressed="false">Select</button>
+      <button id="gridCompare" class="btn" type="button" aria-label="Compare selected" hidden>Compare</button>
+      <button id="gridDelete" class="btn danger" type="button" aria-label="Delete selected" hidden>Delete</button>
+      <button id="gridDone" class="btn primary" type="button" aria-label="Close grid view">Done</button>
+    </div>
+    <div id="gridList" class="grid-list" role="listbox" aria-multiselectable="true" aria-label="Reel items"></div>
+  </section>
+
+
+  <div id="requests" class="requests" aria-live="polite" aria-label="Join requests"></div>
+
+  <aside id="drawer" class="drawer" hidden aria-label="Devices">
+    <div class="drawer-head"><h2>Devices</h2><button id="drawerClose" class="tbtn" type="button" aria-label="Close devices"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <button class="switch join-toggle" type="button" role="switch" aria-checked="true">Joining open</button>
+    <h3>In this session</h3>
+    <ul id="devList" class="dev-list"></ul>
+    <h3>Remembered phones</h3>
+    <p class="fine">These phones join your live session without scanning.</p>
+    <ul id="trustList" class="dev-list"></ul>
+  </aside>
+
+  <section id="inboxTray" class="tray" hidden aria-label="Inbox tray">
+    <div class="tray-head"><h2 id="inboxTitle">Inbox</h2><span class="spacer"></span>
+      <button id="inboxAll" class="btn" type="button">Add all</button>
+      <button id="inboxClose" class="tbtn" type="button" aria-label="Close inbox"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p id="inboxEmpty" class="fine">Photos from students wait here until you choose.</p>
+    <ul id="inboxList" class="inbox-list"></ul>
+  </section>
+
+
+  <div id="moreMenu" class="menu more-menu" hidden role="group" aria-label="More options">
+    <button id="mAdd" class="menu-item" type="button">Add device <kbd>Q</kbd></button>
+    <button id="mImage" class="menu-item" type="button">Add image or PDF…</button>
+    <button id="mDevices" class="menu-item" type="button">Devices <kbd>D</kbd></button>
+    <button id="mWatch" class="menu-item" type="button">Let class watch…</button>
+    <button id="mGrid" class="menu-item" type="button">Grid view <kbd>G</kbd></button>
+    <button id="mCompare" class="menu-item" type="button">Compare <kbd>C</kbd></button>
+    <button id="mZip" class="menu-item" type="button">Save ZIP <kbd>S</kbd></button>
+    <button id="mGuide" class="menu-item" type="button">Guide <kbd>?</kbd></button>
+    <button id="mSettings" class="menu-item" type="button">Settings…</button>
+    <button id="mEnd" class="menu-item danger" type="button">End session</button>
+    <div id="modeSegMore" class="seg mode-seg" role="group" aria-label="Interface mode">
+      <button type="button" data-ui="simple" aria-label="Simple mode">Simple</button>
+      <button type="button" data-ui="advanced" aria-label="Advanced mode">Advanced</button>
+    </div>
+  </div>
+
+  <footer id="bottom" class="chrome bottom">
+    <button id="stripToggle" class="strip-handle" type="button" aria-controls="strip" aria-expanded="true" aria-label="Hide thumbnails" title="Hide thumbnails" hidden></button>
+    <div id="strip" class="strip" role="listbox" aria-label="Photos"></div>
+    <nav id="tools" class="tools" aria-label="Presenter tools">
+      <button class="tbtn" id="prevBtn" type="button" title="Previous (←)"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Prev</span></button>
+      <button class="tbtn" id="nextBtn" type="button" title="Next (→)"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg><span>Next</span></button>
+      <span class="sep" id="navSep"></span>
+      <button class="tbtn" id="addBtn" type="button" title="Add device (Q)" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="10" height="18" rx="2"/><path d="M10 18h2"/><path d="M19 8v6M16 11h6"/></svg><span>Add device</span></button>
+      <button class="tbtn adv-only" id="imgBtn" type="button" title="Add images or a PDF from this computer (or drop / paste)" aria-label="Add image"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="2"/><circle cx="8" cy="10" r="1.5"/><path d="M3 17l4.5-4.5 3.5 3.5 2-2 4 4"/><path d="M20 3v6M17 6h6"/></svg><span>Add image</span></button>
+      <button class="tbtn" id="inboxBtn" type="button" title="Inbox (I)" aria-pressed="false" aria-label="Inbox"><svg viewBox="0 0 24 24"><path d="M4 13l2.5-8h11L20 13v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/></svg><span>Inbox</span><b id="inboxBadge" class="badge" hidden></b></button>
+      <span class="sep" id="ctxSep"></span>
+      <button class="tbtn" id="boardBtn" type="button" title="New board (N)" aria-label="New board"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M12 8v6M9 11h6M9 21l3-4 3 4"/></svg><span>New board</span></button>
+      <button class="tbtn" id="penBtn" type="button" title="Pen (P)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg><span>Pen</span></button>
+      <button class="tbtn adv-only" id="cmpBtn" type="button" title="Compare two photos (C)" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="8" height="14" rx="1"/><rect x="13" y="5" width="8" height="14" rx="1"/></svg><span>Compare</span></button>
+      <button class="tbtn adv-only" id="gridBtn" type="button" title="Grid view (G)" aria-label="Grid view" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7.5" height="7" rx="1"/><rect x="13.5" y="4" width="7.5" height="7" rx="1"/><rect x="3" y="13" width="7.5" height="7" rx="1"/><rect x="13.5" y="13" width="7.5" height="7" rx="1"/></svg><span>Grid</span></button>
+      <button class="tbtn" id="rotBtn" type="button" title="Rotate (R)" aria-label="Rotate"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.5 4v4.5H15"/></svg><span>Rotate</span></button>
+      <button class="tbtn" id="viewBtn" type="button" title="View: rotate, fit, full screen" aria-label="View" aria-expanded="false" aria-controls="viewPop"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span>View</span></button>
+      <button class="tbtn" id="blankBtn" type="button" title="Blank screen (B)" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M8 21h8M4 4l16 16"/></svg><span>Blank</span></button>
+      <button class="tbtn simple-only" id="moreBtn" type="button" title="More" aria-label="More" aria-expanded="false" aria-controls="moreMenu"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span>More</span></button>
+      <span class="sep adv-only"></span>
+      <button class="tbtn adv-only" id="gearBtn" type="button" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg><span>Settings</span></button>
+      <button class="tbtn danger adv-only" id="endBtn" type="button" title="End session"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 7a8 8 0 1011.4 0"/></svg><span>End</span></button>
+      <button class="tbtn" id="fsBtn" type="button" title="Maximise (F)" aria-label="Maximise"><svg class="fs-in" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg><svg class="fs-out" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/></svg><span>Maximise</span></button>
+    </nav>
+  </footer>
+
+  <dialog id="endDlg" class="dlg">
+    <h2>End this session?</h2>
+    <p>All photos are deleted from Cast right away. Phones are disconnected.</p>
+    <div class="dlg-row">
+      <button id="endSave" class="btn" type="button">Save ZIP first</button>
+      <button id="endGo" class="btn danger" type="button">End session</button>
+      <button id="endCancel" class="btn" type="button">Cancel</button>
+    </div>
+  </dialog>
+
+</div>
+
+<section id="activity" class="activity" hidden aria-label="Activity">
+  <div class="act-head">
+    <h2>Activity</h2>
+    <div id="actRange" class="seg act-range" role="group" aria-label="Range">
+      <button type="button" data-days="7" aria-label="Last 7 days">7 days</button>
+      <button type="button" data-days="30" aria-label="Last 30 days">30 days</button>
+      <button type="button" data-days="90" aria-label="Last 90 days">90 days</button>
+    </div>
+    <span class="spacer"></span>
+    <a id="actCsv" class="btn" href="/api/admin/activity.csv" download>Download CSV</a>
+    <button id="actClose" class="btn primary" type="button" aria-label="Close activity">Close</button>
+  </div>
+  <div class="act-body">
+    <p id="actErr" class="act-err" hidden>Couldn’t load the activity log. <button id="actRetry" class="link" type="button">Try again</button></p>
+    <div id="actTotals" class="act-totals" aria-label="Totals"></div>
+    <h3>Teachers</h3>
+    <div class="act-scroll">
+      <table id="actUsers" class="act-table" aria-label="Teachers">
+        <thead><tr>
+          <th data-k="email"><button type="button">Email</button></th>
+          <th data-k="name"><button type="button">Name</button></th>
+          <th data-k="sessions" class="n"><button type="button">Sessions</button></th>
+          <th data-k="photos" class="n"><button type="button">Photos</button></th>
+          <th data-k="lastSeen"><button type="button">Last seen</button></th>
+          <th data-k="dev"><button type="button">Device</button></th>
+          <th data-k="place"><button type="button">Place</button></th>
+        </tr></thead>
+        <tbody id="actUserRows"></tbody>
+      </table>
+      <p id="actUsersEmpty" class="fine act-empty" hidden>No teachers in this range.</p>
+    </div>
+    <div class="act-evhead">
+      <h3>Events</h3>
+      <span id="actCount" class="fine"></span>
+      <span class="spacer"></span>
+      <select id="actType" class="act-input" aria-label="Event type"></select>
+      <input id="actEmail" class="act-input" type="search" placeholder="Filter by email" aria-label="Filter by email" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="act-scroll">
+      <table class="act-table" aria-label="Events">
+        <thead><tr><th>Time</th><th>Email</th><th>Type</th><th>Details</th><th>Device</th><th>Place</th></tr></thead>
+        <tbody id="actEventRows"></tbody>
+      </table>
+      <p id="actEventsEmpty" class="fine act-empty" hidden>No events.</p>
+    </div>
+  </div>
+</section>
+
+<!-- shared by the Start screen and the session -->
+  <div id="menu" class="menu" hidden aria-label="Settings menu">
+    <h3>Mode</h3>
+    <div id="modeSeg" class="seg" role="group" aria-label="Mode">
+      <button type="button" data-ui="simple" aria-label="Mode: Simple">Simple</button>
+      <button type="button" data-ui="advanced" aria-label="Mode: Advanced">Advanced</button>
+    </div>
+    <h3>Background</h3>
+    <div id="themes" class="themes"></div>
+    <h3>Scroll wheel</h3>
+    <div id="wheelOpts" class="seg" role="group" aria-label="Scroll wheel">
+      <button type="button" data-wheel="auto" aria-label="Scroll wheel: Auto">Auto</button>
+      <button type="button" data-wheel="zoom" aria-label="Scroll wheel: Zoom">Zoom</button>
+      <button type="button" data-wheel="pan" aria-label="Scroll wheel: Pan">Pan</button>
+    </div>
+    <h3>Screen</h3>
+    <button id="hideNamesBtn" class="switch menu-switch" type="button" role="switch" aria-checked="false">Hide names on screen</button>
+    <button id="soundBtn" class="switch menu-switch" type="button" role="switch" aria-checked="false">Sound alerts</button>
+    <h3 class="gate-only">Remembered phones</h3>
+    <ul id="menuTrust" class="dev-list gate-only"></ul>
+    <h3 class="session-only">Session</h3>
+    <button id="extendBtn" class="menu-item session-only" type="button">Extend session +1 hour</button>
+    <button id="devicesBtn" class="menu-item session-only" type="button">Devices…</button>
+    <button id="watchBtn" class="menu-item session-only" type="button">Let class watch…</button>
+    <button id="zipBtn" class="menu-item session-only" type="button">Save ZIP of reel <kbd>S</kbd></button>
+    <button id="activityBtn" class="menu-item" type="button" hidden>Activity</button>
+    <button id="signoutMenu" class="menu-item session-only" type="button">Sign out</button>
+    <button id="guideMenu" class="menu-item session-only" type="button">Guide &amp; shortcuts <kbd>?</kbd></button>
+  </div>
+  <aside id="guide" class="guide" hidden aria-label="Guide panel">
+    <div class="drawer-head"><h2>Guide</h2><span class="spacer"></span><button id="guideClose" class="tbtn" type="button" aria-label="Close guide"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="guideBody" class="guide-body"></div>
+  </aside>
+  <div id="updBar" class="pdf-bar upd-bar" role="status" hidden><span>Cast was updated.</span><button id="updGo" class="btn" type="button">Reload</button><button id="updNo" class="btn" type="button">Later</button></div>
+  <div id="pdfTip" class="pdf-bar upd-bar tip-bar" role="note" hidden><span>Complex PDFs, such as Adobe Illustrator designs, may be slow or fail on this device. Use a computer for those.</span><button id="pdfTipOk" class="btn" type="button">OK</button></div>
+  <div id="pdfBar" class="pdf-bar" role="status" hidden><span id="pdfBarText"></span><button id="pdfStop" class="btn" type="button">Stop</button></div>
+
+  <dialog id="watchDlg" class="dlg watch-dlg" aria-label="Let class watch">
+    <div class="watch-row">
+      <div id="watchQr" class="watch-qr"></div>
+      <div class="watch-info">
+        <h2>Watch on your device</h2>
+        <p>Scan, or go to <span id="watchUrl" class="watch-url"></span> and type</p>
+        <p id="watchCode" class="join-code"></p>
+        <p id="watchCount" role="status"></p>
+        <p id="watchOther">Another screen is being shown to the class.</p>
+        <p class="fine">Anyone with this code can see the page on screen, including parts you have zoomed past. To hide something, use Blank.</p>
+        <div class="dlg-row">
+          <button id="watchTake" class="btn" type="button">Show this screen instead</button>
+          <button id="watchStop" class="btn danger" type="button">Stop watching</button>
+          <button id="watchDone" class="btn primary" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="pdfDlg" class="dlg">
+    <h2>Which pages?</h2>
+    <p id="pdfText"></p>
+    <form id="pdfForm">
+      <input id="pdfPages" class="pdf-pages" type="text" inputmode="text" autocomplete="off" aria-label="Pages">
+      <p id="pdfErr" class="pdf-err" role="alert" hidden></p>
+      <div class="dlg-row">
+        <button class="btn primary" type="submit">Add pages</button>
+        <button id="pdfNo" class="btn" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="askDlg" class="dlg">
+    <h2 id="askTitle"></h2>
+    <p id="askText"></p>
+    <div class="dlg-row">
+      <button id="askYes" class="btn danger" type="button">OK</button>
+      <button id="askNo" class="btn" type="button">Cancel</button>
+    </div>
+  </dialog>
+
+<input id="imgInput" type="file" accept="image/*,application/pdf" multiple hidden>
+<div id="dropZone" class="drop-zone" hidden aria-hidden="true"><p>Drop to add</p></div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

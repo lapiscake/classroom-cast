@@ -1,0 +1,36 @@
+{
+  // One Worker serves the app (public/, built by ../build.sh) and the session API + WebSocket.
+  "name": "cast",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-09-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",   // /c serves c.html; /j is routed by the Worker to c.html
+    "run_worker_first": ["/api/*", "/auth/*", "/j", "/j/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "SESSION", "class_name": "Session" },
+      { "name": "OWNER", "class_name": "Owner" },
+      { "name": "CODES", "class_name": "Codes" },
+      { "name": "AUDIT", "class_name": "Audit" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Session"] },
+    { "tag": "v2", "new_sqlite_classes": ["Owner", "Codes"] },
+    { "tag": "v3", "new_sqlite_classes": ["Audit"] }
+  ],
+  // Custom domain: attach it in the Cloudflare dashboard (no routes entry needed here).
+  "workers_dev": true,
+  // SUPERUSERS (Activity log viewers) is set in the Cloudflare dashboard; keep_vars stops deploys from erasing it.
+  "keep_vars": true,
+  // Teacher sign-in (Google): fill these three in, see README.md. Lists are comma-separated. Secrets: npx wrangler secret put GOOGLE_CLIENT_SECRET (and SESSION_SECRET)
+  "vars": {
+    "GOOGLE_CLIENT_ID": "",
+    "ALLOWED_DOMAINS": "",
+    "ALLOWED_EMAILS": ""
+  },
+  "observability": { "enabled": true }
+}

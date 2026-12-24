@@ -1,0 +1,101 @@
+/* Guide panel: short help for teachers. The shortcut table is built from the live key bindings (main.js KEYS). */
+import {joinUrlText} from '../shared/proto.js';
+
+/* adv = Advanced mode: where things are differs (toolbar vs ⋯ More), and Simple hides the extra pen tools */
+const SECTIONS = adv => {
+  const at = (advPlace, simplePlace) => adv ? advPlace : simplePlace;
+  return [
+    ['Modes', [
+      adv ? 'You are in Advanced mode: every button is on the toolbar and the pen bar has shapes, text, laser and more.'
+          : 'You are in Simple mode: a calm toolbar. Everything else is under ⋯ More.',
+      `Switch between Simple and Advanced at the bottom of ⋯ More or in Settings. Keyboard shortcuts work in both.`,
+    ]],
+    ['Getting started', [
+      'Press Start session. The Add device screen opens.',
+      'On your phone, scan the QR code, or type the link shown next to it into the browser.',
+      `Or go to ${joinUrlText()} and type the 6-digit code.`,
+      'Type a name on the phone. A card appears here: choose My phone for your own phone, or Student for a student device.',
+      'Once your phone is approved the Add device screen closes by itself.',
+      'Tick Remember on My phone and that phone joins your next session by itself, with no scanning.',
+      at('Add device on the toolbar shows the QR code again.', 'Add device shows on the toolbar while no phone is connected; afterwards it is under ⋯ More.'),
+    ]],
+    ['Phone', [
+      'Take photos with the phone’s camera app, then tap Choose photos (up to 10 at a time). They appear here straight away.',
+      'Choose PDF (your own phone only) sends a PDF of up to 5 MB to this computer, which turns it into pictures. The phone is done once it says PDF sent; the pages appear here.',
+      'With Cast open on several screens, one converts the PDF and all of them get the pages. A computer goes first; an iPad or phone steps in after 5 seconds if no computer does.',
+      'Each photo shows its status on the phone: sending, sent, then On screen ✓. Undo on the phone takes it back within 10 seconds.',
+      'Leave (on the phone) disconnects it and forgets a remembered phone.',
+    ]],
+    ['Images from this computer', [
+      'Drag image files onto Cast, or paste one with Ctrl/⌘+V (a screenshot works too).',
+      at('Add image on the toolbar (or ⋯ More) opens a file picker; you can pick several images or a PDF (up to 50 pages).', '⋯ More → Add image or PDF… opens a file picker; you can pick several images or a PDF (up to 50 pages).'),
+      'They are added to the reel as “Laptop” and shown straight away.',
+    ]],
+    ['Students & Inbox', [
+      'Photos from students wait in the Inbox. They never appear on screen by themselves.',
+      at('The Inbox button shows a badge with the number waiting.', 'The Inbox button appears when photos are waiting or a student is connected.'),
+      'Show now puts a photo on screen. Add to reel keeps it for later. Discard deletes it.',
+      `Turn Joining closed (Add device or Devices) to stop new devices from asking to join.`,
+      at('Settings → Devices lists everyone', '⋯ More → Devices lists everyone') + ' and lets you remove a device or forget a remembered phone.',
+      'Settings → Hide names on screen shows Student 1, Student 2… instead of names, and Teacher for your phone.',
+      'Settings → Sound alerts plays a soft chime when someone asks to join or a photo reaches the Inbox.',
+    ]],
+    ['Let class watch', [
+      at('Settings → Let class watch', '⋯ More → Let class watch') + ' shows a QR code and a 6-digit code. Students see your screen on their own phone, iPad or laptop: no login, no name.',
+      `They can also go to ${location.host}/v and type the code.`,
+      'They see the page on screen, boards, Compare, rotation and your pen marks (each mark once it is finished) and the laser pointer.',
+      'Their screen follows your zoom. If they pinch or scroll they look around the page on their own; Follow teacher takes them back, and so does the next page.',
+      'They can always look at the whole page, even when you are zoomed in. To hide something, use Blank or keep it on another page.',
+      'Blank hides it for them too. They never see the Inbox, names or other pages, and cannot send anything.',
+      'The number watching shows at the top. Tap it to show the code again or to stop. A new code is made each time.',
+    ]],
+    ['Showing', [
+      'The newest photo from your phone appears automatically — unless you are drawing, comparing, in Grid view or blanked.',
+      'Blank turns the screen black, and it stays black when new photos arrive.',
+      'Zoom: pinch, turn the mouse wheel, or double-click / double-tap. Two-finger scroll or drag (Hand) moves around. If the mouse or trackpad feels wrong, set Settings → Scroll wheel.',
+      'When zoomed, a small map shows where you are — drag its box to move. The ×2 chip goes back to Fit.',
+      at('View holds Rotate, Fit, Width, Height, 100% and Full screen.', '⋯ More → View options holds Rotate, Fit, Width, Height, 100% and Full screen.'),
+      'Maximise (last button, or F) fills the screen and keeps a slim toolbar. Minimise (same place), F or Esc goes back.',
+      at('Compare', '⋯ More → Compare') + ': pick two photos to show side by side.',
+      at('Grid view', '⋯ More → Grid view') + ' shows everything at once. Click a tile to open it; drag tiles (or thumbnails) to change the order.',
+    ]],
+    ['Drawing', adv ? [
+      'Pen: four colours. Highlighter: yellow, green or pink, drawn under the pen ink.',
+      'Shapes: Line, Arrow, Rectangle, Ellipse and Text. Hold Shift for 15° lines, squares and circles.',
+      'Text: click where it goes, type, then Enter. Esc cancels. S / M / L sets the pen width and text size.',
+      'Laser pointer: a red dot with a short trail. Nothing is saved.',
+      'Undo / Redo; the bin clears the item (Undo brings it back). The pen bar can dock to any edge or collapse.',
+      'New board adds a blank page. Pick its background in the pen bar; ink colours follow a dark ↔ light switch.',
+      'With an Apple Pencil, one finger moves the page while the Pencil draws.',
+    ] : [
+      'Pen: three colours. Highlighter: yellow, green or pink, drawn under the pen ink.',
+      'Undo takes back the last mark. Done closes the pen bar.',
+      'New board adds a blank page. Pick its background in the pen bar.',
+      'Shapes, text and the laser pointer are in Advanced mode (their keys work here too).',
+      'With an Apple Pencil, one finger moves the page while the Pencil draws.',
+    ]],
+    ['Finishing', [
+      at('Save ZIP (in Settings)', '⋯ More → Save ZIP') + ' downloads every photo and board, with your drawings, in the reel order.',
+      at('End session', '⋯ More → End session') + ' deletes all photos on Cast and disconnects the phones. Save first!',
+      'Sessions end after 4 hours. 15 minutes before, an amber chip offers Save ZIP and +1 hour (up to 12 hours).',
+    ]],
+  ];
+};
+
+export function buildGuide(body, keys, mode = 'simple') {
+  body.textContent = '';
+  for (const [title, lines] of SECTIONS(mode === 'advanced')) {
+    const h = document.createElement('h3'); h.textContent = title;
+    const ul = document.createElement('ul');
+    for (const l of lines) { const li = document.createElement('li'); li.textContent = l; ul.append(li); }
+    body.append(h, ul);
+  }
+  const h = document.createElement('h3'); h.textContent = 'Keyboard shortcuts';
+  const t = document.createElement('table'); t.className = 'keys-table';
+  for (const k of keys) {
+    const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td');
+    for (const part of k.show.split(' ')) { const kb = document.createElement('kbd'); kb.textContent = part; a.append(kb, ' '); }
+    b.textContent = k.what; tr.append(a, b); t.append(tr);
+  }
+  body.append(h, t);
+}

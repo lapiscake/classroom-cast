@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Cast">
+<meta name="referrer" content="no-referrer">
+<title>Cast — Camera</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="css/capture.css">
+</head>
+<body>
+<main id="app" data-phase="boot">
+
+  <!-- Join with a code -->
+  <section id="s-code" class="panel" hidden>
+    <form id="code-form" class="box" autocomplete="off">
+      <h1>Join class</h1>
+      <p>Enter the code on screen.</p>
+      <div id="code-boxes" class="code" role="group" aria-label="Join code">
+        <input class="cb" aria-label="Code digit 1" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" autocorrect="off" spellcheck="false" enterkeyhint="next">
+        <input class="cb" aria-label="Code digit 2" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" autocorrect="off" spellcheck="false" enterkeyhint="next">
+        <input class="cb" aria-label="Code digit 3" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" autocorrect="off" spellcheck="false" enterkeyhint="next">
+        <input class="cb" aria-label="Code digit 4" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" autocorrect="off" spellcheck="false" enterkeyhint="next">
+        <input class="cb" aria-label="Code digit 5" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" autocorrect="off" spellcheck="false" enterkeyhint="next">
+        <input class="cb" aria-label="Code digit 6" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" autocorrect="off" spellcheck="false" enterkeyhint="go">
+      </div>
+      <p id="code-err" class="err" role="alert"></p>
+      <button id="code-go" class="primary" type="submit">Next</button>
+    </form>
+  </section>
+
+  <!-- Name -->
+  <section id="s-name" class="panel" hidden>
+    <form id="name-form" class="box" autocomplete="off">
+      <h1>Your name</h1>
+      <input id="name" autofocus aria-label="Your name" placeholder="Your name" maxlength="30" autocomplete="given-name" autocapitalize="words" enterkeyhint="go">
+      <p id="name-err" class="err" role="alert"></p>
+      <button id="join" class="primary" type="submit">Join</button>
+    </form>
+  </section>
+
+  <!-- Waiting for approval -->
+  <section id="s-wait" class="panel" hidden>
+    <div class="box">
+      <div class="spinner" aria-hidden="true"></div>
+      <h1 id="wait-text">Waiting for teacher to let you in…</h1>
+      <p id="wait-name"></p>
+      <button class="leave link" type="button">Leave</button>
+    </div>
+  </section>
+
+  <!-- Generic message: ended / denied / removed / no session -->
+  <section id="s-msg" class="panel" hidden>
+    <div class="box">
+      <h1 id="msg-title">Session ended</h1>
+      <p id="msg-text">Scan a new code.</p>
+      <button id="msg-btn" class="primary" type="button" hidden>Join again</button>
+      <button id="msg-leave" class="leave link" type="button" hidden>Leave</button>
+    </div>
+  </section>
+
+  <!-- Approved: ready screen. Photos come from the photo library only; the page never opens a camera. -->
+  <section id="s-cam" hidden>
+    <header id="top">
+      <span id="dot" class="dot amber" title="Connecting"></span>
+      <span id="who">Connecting…</span>
+      <span class="spacer"></span>
+      <span id="count">0 sent</span>
+      <button id="leave-top" class="leave pill ghost" type="button">Leave</button>
+    </header>
+
+    <ol id="strip" aria-label="Recent photos"></ol>
+    <pre id="debug" hidden></pre>
+
+    <button id="undo" class="snack" type="button" aria-label="Undo" hidden><span>Sent ✓ · <b>Undo</b></span><i class="bar"></i></button>
+
+    <footer id="controls">
+      <button id="choose" type="button" aria-label="Choose photos">
+        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.8" fill="currentColor"/><path d="M4 18l5-5 3 3 3-4 5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>Choose photos</span>
+      </button>
+      <button id="choose-pdf" type="button" aria-label="Choose PDF" hidden>Choose PDF</button>
+      <div id="pdf-tip" role="note" hidden>
+        <p>Complex PDFs, such as Adobe Illustrator designs, may be slow or fail if Cast is only open on an iPad or phone. Use a computer for those.</p>
+        <button id="pdf-tip-ok" type="button">OK</button>
+      </div>
+      <div id="pdf-box" role="status" hidden>
+        <div class="pdf-main">
+          <p id="pdf-text"></p>
+          <progress id="pdf-fill" max="1" value="0" aria-label="PDF progress"></progress>
+          <p id="pdf-note"></p>
+        </div>
+        <button id="pdf-stop" type="button">Stop</button>
+      </div>
+      <p id="ready-hint">Take photos with your camera app, then choose them here.</p>
+    </footer>
+  </section>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+
+  <input id="pick-gallery" type="file" accept="image/*" multiple hidden>
+  <input id="pick-pdf" type="file" accept="application/pdf,.pdf" hidden>
+</main>
+<script type="module" src="js/capture/main.js"></script>
+</body>
+</html>

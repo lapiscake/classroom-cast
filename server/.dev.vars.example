@@ -1,0 +1,10 @@
+# Copy to server/.dev.vars for local use. Never share or commit .dev.vars.
+QA_TOKEN=replace-with-32-random-chars
+SESSION_SECRET=replace-with-32-other-random-chars
+# Only needed to try the real Google button locally:
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# ALLOWED_EMAILS=
+# Shorter session expiry (ms), for qa/expiry.mjs only:
+# QA_TTL_MS=6000
+# QA_MAX_MS=14000

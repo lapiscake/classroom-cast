@@ -1,0 +1,9 @@
+node_modules/
+dist/
+server/public/
+.wrangler/
+.npm-cache/
+server/.dev.vars
+server/.qa-token
+qa/out/
+.DS_Store

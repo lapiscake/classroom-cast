@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f10">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Cast — Sign in on a computer</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/link.css">
+<script type="module" src="js/link/main.js"></script>
+</head>
+<body>
+<main class="box" id="app" data-state="busy">
+  <h1 class="brand"><img src="/favicon.svg" alt="" width="30" height="30"> Cast</h1>
+
+  <section data-show="busy"><p class="muted">Checking…</p></section>
+
+  <section data-show="nolid">
+    <h2>Scan the computer's code</h2>
+    <p class="muted">On the computer, open Cast and scan the QR code next to “Sign in with Google”.</p>
+  </section>
+
+  <section data-show="signin">
+    <h2>Sign in on this phone first</h2>
+    <p class="muted">You only need to do this once. Then this phone can sign you in on any computer.</p>
+    <a id="signin" class="btn primary" href="/auth/login?next=link">Sign in with Google</a>
+  </section>
+
+  <section data-show="ask">
+    <h2>Sign in on this computer?</h2>
+    <p class="where"><span id="dev"></span><span id="place"></span></p>
+    <p class="muted">Signing in as <strong id="email"></strong></p>
+    <p class="lead">Tap the number shown on the computer</p>
+    <div id="choices" class="choices" role="group" aria-label="Number shown on the computer"></div>
+    <button id="cancel" class="btn" type="button">Not me, cancel</button>
+  </section>
+
+  <section data-show="done">
+    <div class="tick" aria-hidden="true">✓</div>
+    <h2>Computer signed in</h2>
+    <p class="muted">It signs out by itself after 12 hours. You can close this page.</p>
+  </section>
+
+  <section data-show="wrong">
+    <h2>Wrong number</h2>
+    <p class="muted">Sign-in was cancelled for safety. Scan the new code on the computer to try again.</p>
+  </section>
+
+  <section data-show="cancelled">
+    <h2>Cancelled</h2>
+    <p class="muted">The computer was not signed in.</p>
+  </section>
+
+  <section data-show="expired">
+    <h2>This code has expired</h2>
+    <p class="muted">Scan the new code on the computer.</p>
+  </section>
+
+  <section data-show="denied">
+    <h2>Account not allowed</h2>
+    <p class="muted">That Google account can't use Cast. Try a school account.</p>
+    <a class="btn primary" href="/auth/login?next=link">Use another account</a>
+  </section>
+
+  <section data-show="error">
+    <h2>Can't reach Cast</h2>
+    <p class="muted">Check the connection and try again.</p>
+    <button id="retry" class="btn primary" type="button">Try again</button>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{"name":"cast-app","private":true,"type":"module","devDependencies":{"esbuild":"^0.24.0"},"dependencies":{"fflate":"^0.8.2","pdfjs-dist":"6.5.438","qrcode-generator":"^1.4.4"}}

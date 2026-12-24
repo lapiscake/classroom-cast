@@ -1,5 +1,7 @@
 # Cast: Snap. Show. Teach.
 
+*Vibe coded by an educator with Claude Code, and used in real lessons.*
+
 Cast puts student work on the classroom screen. Take a photo with your phone, and it appears on the laptop or iPad connected to the projector. Then zoom, draw on it, or compare two pieces side by side.
 
 - Nothing to install: it is a website on every device.

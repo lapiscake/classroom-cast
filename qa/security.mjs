@@ -19,9 +19,11 @@ const wrong = randomKey();
 const creds = [['no hostKey', {}], ['wrong hostKey', { key: wrong }], ['malformed Bearer', { key: 'x' }], ['teacher device token', { dev: aTea }], ['student device token', { dev: aStu }]];
 for (const [label, c] of creds) {
   let r = await req(api(A.sid), c);
-  ok(DENY.includes(r.status) && !/"photos"/.test(r.buf.toString()), `${label}: GET session refused, no photo list (${r.status})`);
+  if (c.dev === aTea) ok(r.status === 200 && !['code', 'joinOpen', 'watch', 'pdfs', 'sid', 'hostKey'].some(k => k in r.json) && r.json.photos.every(p => p.state === 'reel') && r.json.devices.every(d => d.role === 'teacher') && !/Stu A/.test(r.buf.toString()), `${label}: GET session gives the reel only, no code, Inbox, students or class viewing`);
+  else ok(DENY.includes(r.status) && !/"photos"/.test(r.buf.toString()), `${label}: GET session refused, no photo list (${r.status})`);
   r = await req(api(A.sid, '/photos/' + pa.id), c);
-  ok(DENY.includes(r.status) && r.buf[0] !== 0xff, `${label}: GET photo refused (${r.status})`);
+  if (c.dev === aTea) ok(r.status === 200 && r.buf[0] === 0xff, `${label}: GET reel photo allowed (${r.status})`);
+  else ok(DENY.includes(r.status) && r.buf[0] !== 0xff, `${label}: GET photo refused (${r.status})`);
   r = await req(api(A.sid, '/photos/' + pa.id), { ...c, method: 'POST', json: { action: 'show' } });
   ok(DENY.includes(r.status), `${label}: POST photo action refused (${r.status})`);
   r = await req(api(A.sid, '/devices/' + aStu.deviceId), { ...c, method: 'POST', json: { role: 'teacher', remember: true } });
@@ -34,6 +36,13 @@ for (const [label, c] of creds) {
   ok(DENY.includes(r.status), `${label}: DELETE photo refused (${r.status})`);
   r = await req(api(A.sid), { ...c, method: 'DELETE' });
   ok(DENY.includes(r.status), `${label}: end session refused (${r.status})`);
+}
+{ // v1.14: your own device reads the reel; not the Inbox, and not another teacher's session
+  const inbox = (await upload(A.sid, jpeg(3000, 'stu'), { dev: aStu })).json?.photo;
+  let q = await req(api(A.sid, '/photos/' + inbox?.id), { dev: aTea }); ok(inbox?.state === 'inbox' && DENY.includes(q.status) && q.buf[0] !== 0xff, `teacher device token: Inbox photo refused (${q.status})`);
+  q = await req(api(A.sid), { dev: aTea }); ok(q.status === 200 && !q.json.photos.some(p => p.id === inbox?.id), 'teacher device token: Inbox photo not listed');
+  q = await req(api(A.sid), { dev: bTea }); const q2 = await req(api(A.sid, '/photos/' + pa.id), { dev: bTea }); ok(DENY.includes(q.status) && DENY.includes(q2.status), `another teacher's device: session and photo refused (${q.status}, ${q2.status})`);
+  await req(api(A.sid, '/photos/' + inbox?.id), { key: A.hostKey, method: 'DELETE' });
 }
 let r = await req(api(A.sid, '/photos/' + pa.id), { key: A.hostKey });
 ok(r.status === 200, 'after all that, photo A still there');

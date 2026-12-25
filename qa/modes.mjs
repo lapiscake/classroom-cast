@@ -69,7 +69,7 @@ try {
   l = await labels(t);
   for (const [n, re] of [['Pen', /^pen\b/i], ['New board', /new board/i], ['Blank', /^blank/i], ['More', MORE]]) ok(has(l, re), `Simple toolbar with 1 item has "${n}"`);
   ok(!has(l, /^prev|^next/i), 'with 1 item: no Prev/Next');
-  for (const [n, re] of [['Compare', /compare/i], ['Grid view', /grid/i], ['Save ZIP', /zip/i], ['End session', /end session/i], ['Fit', /^fit/i]]) ok(!has(l, re), `Simple toolbar hides "${n}"`);
+  for (const [n, re] of [['Compare', /compare/i], ['Grid view', /grid/i], ['Save', /^save…/i], ['End session', /end session/i], ['Fit', /^fit/i]]) ok(!has(l, re), `Simple toolbar hides "${n}"`);
   ok(has(l, /^rotate$/i), 'Simple toolbar shows "Rotate" (v1.4.1)');
   ok(l.filter(x => !/^prev|^next/i.test(x)).length <= 7, `Simple toolbar has at most 7 buttons besides Prev/Next (${l.length}) ` + show(l));
   await upload(sid, jpeg(4000, 'M2'), { dev: ph }); await wait(1200);
@@ -90,7 +90,7 @@ try {
   // ---- More menu ----
   await section('more', async () => {
     ok(await openMore(t), '"More" opens');
-    for (const [n, re] of [['Add device', /add device/i], ['Devices', /^devices/i], ['Grid view', /grid view/i], ['Compare', /^compare/i], ['Save ZIP', /save zip/i], ['Guide', /^guide/i], ['Settings', /^settings/i], ['End session', /end session/i]])
+    for (const [n, re] of [['Add device', /add device/i], ['Devices', /^devices/i], ['Grid view', /grid view/i], ['Compare', /^compare/i], ['Save', /^save…/i], ['Open lesson', /^open lesson/i], ['Guide', /^guide/i], ['Settings', /^settings/i], ['End session', /end session/i]])
       ok(await visible(t, re), `More has "${n}"`);
     ok(await visible(t, /^simple( mode)?$/i) && await visible(t, /^advanced( mode)?$/i), 'More has the Simple mode / Advanced mode switch');
     const last = await t.evaluate(() => { const pop = document.querySelector('[aria-label="More options" i]') || document; const m = [...pop.querySelectorAll('button')].filter(b => b.getBoundingClientRect().width > 0 && !b.closest('[hidden]') && /end session/i.test(b.textContent + (b.getAttribute('aria-label') || ''))).pop();
@@ -111,8 +111,8 @@ try {
   // ---- Simple pen bar ----
   await section('simple pen bar', async () => {
     await wake(t); await click(t, 'Pen button', /^pen\b/i, [], 'p'); await wait(400);
-    for (const [n, re] of [['Hand', /^hand\b/i], ['Pen', /^pen\b|pen tool/i], ['Highlighter', /highlighter/i], ['Undo', /^undo/i], ['Done', /^done$/i]]) ok(await visible(t, re), `Simple pen bar has "${n}"`);
-    for (const [n, re] of [['Line', /^line$/i], ['Arrow', /^arrow$/i], ['Rectangle', /^rectangle$/i], ['Ellipse', /^ellipse$/i], ['Text', /^text( tool)?$/i], ['Shapes', /^shapes$/i], ['Laser pointer', /laser/i], ['Redo', /^redo/i], ['Clear', /^clear/i], ['Pen size', /pen size|^size|thin|thick|^(s|m|l)$/i], ['Dock', /dock|collapse/i]])
+    for (const [n, re] of [['Hand', /^hand\b/i], ['Pen', /^pen\b|pen tool/i], ['Highlighter', /highlighter/i], ['Text', /^text$/i], ['Undo', /^undo/i], ['Done', /^done$/i]]) ok(await visible(t, re), `Simple pen bar has "${n}"`);
+    for (const [n, re] of [['Line', /^line$/i], ['Arrow', /^arrow$/i], ['Rectangle', /^rectangle$/i], ['Ellipse', /^ellipse$/i], ['Shapes', /^shapes$/i], ['Laser pointer', /laser/i], ['Redo', /^redo/i], ['Clear', /^clear/i], ['Pen size', /pen size|^size|thin|thick|^(s|m|l)$/i], ['Dock', /dock|collapse/i]])
       ok(!(await visible(t, re)), `Simple pen bar hides "${n}"`);
     await shot(t, 'modes-simple-penbar');
     await t.keyboard.press('Escape'); await wait(200); await t.keyboard.press('Escape'); await wait(200);

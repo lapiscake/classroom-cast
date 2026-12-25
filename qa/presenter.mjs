@@ -4,7 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import { U, OUT, login, pptrCookie, req, api, upload, jpeg, readZip } from './lib.mjs';
-import { ok, wait, launch, newPage, find, click, bodyHas, until, ls, guideOpen, closeGuide, shot, advanced } from './ui.mjs';
+import { savePics, ok, wait, launch, newPage, find, click, bodyHas, until, ls, guideOpen, closeGuide, shot, advanced } from './ui.mjs';
 
 const br = await launch();
 const vis = (page, sel) => page.evaluate(sel => [...document.querySelectorAll(sel)].some(e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 4 && r.height > 4 && s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0'; }), sel);
@@ -16,7 +16,7 @@ async function saveZip(t, tag) {
   const DL = path.join(OUT, 'dl-presenter-' + tag); fs.rmSync(DL, { recursive: true, force: true }); fs.mkdirSync(DL, { recursive: true });
   const cdp = await br.target().createCDPSession();
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DL, browserContextId: t.browserContext().id });
-  await click(t, 'Save ZIP button', /save zip|download zip/i, ['[data-act=zip]'], 's');
+  await click(t, 'Save ZIP button', /save zip|download zip/i, ['[data-act=zip]'], 's'); await savePics(t);
   const f = await until(() => fs.readdirSync(DL).find(x => x.endsWith('.zip')), 15000);
   if (!f) return null;
   await wait(300); return readZip(fs.readFileSync(path.join(DL, f))).map(e => ({ ...e, base: e.name.split('/').pop() })).sort((a, b) => a.base.localeCompare(b.base));
@@ -158,3 +158,4 @@ try {
   await req(api(sid), { method: 'DELETE', key });
 } catch (e) { console.log('Error ' + e.message); }
 await br.close();
+process.exit();

@@ -143,3 +143,4 @@ const uiC = async () => {
 };
 await Promise.all([section('api', api_), section('uiA', uiA), section('uiB', uiB), section('uiC', uiC)]);
 await br.close(); process.exit();
+process.exit();

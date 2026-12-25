@@ -1,7 +1,7 @@
 // v1.1 field fixes: header/strip/toolbar never cover a fitted image; strip hide/show (cast.strip); View in Simple toolbar,
 // not in More; pen bar inside the stage for every dock; new board follows the theme, then the last pick in this session.
 import { U, login, pptrCookie, req, api, upload, jpeg } from './lib.mjs';
-import { ok, wait, launch, newPage, click, until, toolbarLabels, shot } from './ui.mjs';
+import { ok, wait, launch, newPage, click, until, toolbarLabels, shot, openSettings } from './ui.mjs';
 const br = await launch();
 const rect = (t, sel) => t.evaluate(s => { const e = document.querySelector(s); if (!e || e.closest('[hidden]')) return null; const r = e.getBoundingClientRect(); return r.width && r.height ? { l: r.left, r: r.right, t: r.top, b: r.bottom } : null; }, sel);
 const hit = (a, b) => !!(a && b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1);
@@ -76,8 +76,7 @@ try {
   await t.keyboard.press('Escape'); await t.keyboard.press('n'); await wait(700);
   bs = await boards(); ok(bs.at(-1)?.bg === 'ruled', 'next board uses last pick in this session (ruled) (' + bs.at(-1)?.bg + ')');
   await t.evaluate(() => localStorage.setItem('cast.boardBg', 'grid'));
-  await t.keyboard.press('Escape'); await click(t, 'Settings', /^settings/i, ['#gearBtn', '#mSettings']); await wait(300);
-  if (!(await click(t, 'Slate theme', /^slate$/i, ['[data-theme=slate]']))) { await click(t, 'More', /^more$/i, []); await wait(200); await click(t, 'Settings…', /^settings/i, ['#mSettings']); await wait(300); await click(t, 'Slate theme', /^slate$/i, ['[data-theme=slate]']); }
+  await t.keyboard.press('Escape'); await openSettings(t); await click(t, 'Slate theme', /^slate$/i, ['[data-theme=slate]']);
   await wait(300); await t.keyboard.press('Escape'); await t.keyboard.press('Escape'); await t.keyboard.press('n'); await wait(700);
   bs = await boards(); ok(bs.at(-1)?.bg === 'slate', 'theme change → new board follows new theme (slate), ignores global cast.boardBg (' + bs.at(-1)?.bg + ')');
   await shot(t, 'v11-boards');
@@ -103,3 +102,4 @@ try {
   }
 } catch (e) { ok(false, 'v11 crashed: ' + e.message); }
 await br.close();
+process.exit();

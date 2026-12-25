@@ -2,25 +2,29 @@
    Coordinates are image-normalised 0..1 (x / width, y / height of the unrotated photo); widths and text sizes are
    fractions of the image's long edge. Every mark is plain JSON with a stable id, so it can be synced later:
      {id, item, t:'pen'|'hl'|'line'|'arrow'|'rect'|'ellipse'|'text', c:'#rrggbb', s?:slot, w, p:[[x,y],…], at}
-     text: {id, item, t:'text', c, s?, x, y, text, size, r}   (r = view rotation when placed, so it reads upright)
+     text: see text.js
    pen/hl: p = the polyline; shapes: p = [start, end]. s = palette slot 0–3 (boards remap colours by slot; see remap).
-   Store: localStorage LS_INK(sid) = {itemId: [mark…]}. Rotation per photo lives in `cast.rot.<sid>`. */
+   Store: localStorage LS_INK(sid) = {itemId: [mark…]}. Rotation per photo lives in `cast.rot.<sid>`;
+   items whose whole annotation layer is hidden in `cast.inkoff.<sid>`. */
 import {LS_INK} from '../shared/proto.js';
+import {drawNote} from './text.js';
 
 export const PEN_COLORS = ['#e5322d', '#1f6fe0', '#14a050', '#111111'];
 export const HL_COLORS = ['#ffe14d', '#6ee36e', '#ff7ac8'];
 export const HL_NAMES = {'#ffe14d':'yellow', '#6ee36e':'green', '#ff7ac8':'pink'};
-export const SIZES = {S:{pen:2.5, text:22}, M:{pen:4, text:34}, L:{pen:7, text:54}};   // on-screen px when drawn
+export const SIZES = {S:{pen:2.5}, M:{pen:4}, L:{pen:7}};   // on-screen px when drawn
 export const PEN_PX = 4, HL_PX = 16;   // on-screen width when the stroke is drawn (highlighter ≈ 4× pen)
 export const SHAPES = ['line', 'arrow', 'rect', 'ellipse'];
 export const HL_ALPHA_LIGHT = .35, HL_ALPHA_DARK = .45;
-export const LS_ROT = sid => `cast.rot.${sid}`;
+export const LS_ROT = sid => `cast.rot.${sid}`, LS_OFF = sid => `cast.inkoff.${sid}`;
+const LS_BASE = sid => `cast.base.${sid}`;   // marks not drawn on this screen: from a lesson file or another screen
+const LS_UNSAVED = sid => `cast.unsaved.${sid}`, LS_LESSON = sid => `cast.lesson.${sid}`;
 export const isHl = s => s.t ? s.t === 'hl' : !!(s.h || (s.a && s.a < 1));   // v0.2 highlighter strokes had a:.38 and no h flag
 export const inkId = () => 'k' + Array.from(crypto.getRandomValues(new Uint8Array(9)), x => (x % 36).toString(36)).join('');
-export const TEXT_FONT = '600 {px}px system-ui, -apple-system, "Segoe UI", sans-serif';
 
 /* Draws marks onto ctx in a box of W×H device px whose origin is the image's top-left.
    Highlighter strokes go first (beneath the pen): flat square cap, semi-transparent; multiply on light backgrounds.
+   o.peek = hidden notes are drawn faintly next to their dot (pen screen).
    o.only = 'hl' | 'pen' draws one layer (the viewer has a canvas per layer); o.dark = dark background. */
 export function drawInk(ctx, strokes, W, H, o = {}) {
   const L = Math.max(W, H);
@@ -34,12 +38,7 @@ export function drawInk(ctx, strokes, W, H, o = {}) {
     for (const s of strokes || []) {
       if (isHl(s) !== hl) continue;
       ctx.strokeStyle = ctx.fillStyle = s.c; const lw = ctx.lineWidth = Math.max(.5, (s.w || .002) * L);
-      if (s.t === 'text') {
-        if (!s.text) continue;
-        ctx.save(); ctx.translate(s.x * W, s.y * H); ctx.rotate(-(s.r || 0) * Math.PI / 180);
-        ctx.font = TEXT_FONT.replace('{px}', Math.max(1, s.size * L).toFixed(1)); ctx.textBaseline = 'top';
-        ctx.fillText(s.text, 0, 0); ctx.restore(); continue;
-      }
+      if (s.t === 'text') { if (s.text || s.h) drawNote(ctx, s, W, H, o.dark, o.peek); continue; }
       if (!s.p || !s.p.length) continue;
       if (SHAPES.includes(s.t)) {
         const [a, b] = [s.p[0], s.p[s.p.length - 1]], x0 = a[0] * W, y0 = a[1] * H, x1 = b[0] * W, y1 = b[1] * H;
@@ -79,30 +78,67 @@ function normalise(id, list) {
 function readJSON(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }
 
 export class InkStore {
-  constructor(sid) { this.sid = sid; this.ink = readJSON(LS_INK(sid)); for (const k of Object.keys(this.ink)) if (Array.isArray(this.ink[k])) normalise(k, this.ink[k]); else delete this.ink[k]; this.rot = readJSON(LS_ROT(sid)); this.undo = {}; }
+  constructor(sid) { this.sid = sid; this.ink = readJSON(LS_INK(sid)); for (const k of Object.keys(this.ink)) if (Array.isArray(this.ink[k])) normalise(k, this.ink[k]); else delete this.ink[k]; this.rot = readJSON(LS_ROT(sid)); this.off = readJSON(LS_OFF(sid)); this.undo = {}; this.revs = {}; this.ver = 0;
+    try { this.unsaved = localStorage.getItem(LS_UNSAVED(sid)) === '1'; this.lesson = localStorage.getItem(LS_LESSON(sid)) || ''; } catch { this.unsaved = false; this.lesson = ''; }
+    /* base: {itemId: {markId: 1}}. Undo never takes these away. No record yet but a lesson is open (before v1.14.2): all of it counts */
+    let known = true; try { known = localStorage.getItem(LS_BASE(sid)) !== null; } catch {}
+    this.base = readJSON(LS_BASE(sid)); if (!known && this.lesson) for (const [id, l] of Object.entries(this.ink)) for (const m of l) this.notMine(id, m.id); }
+  notMine(id, markId) { (this.base[id] || (this.base[id] = {}))[markId] = 1; }
+  ownLast(id) { const l = this.ink[id] || [], b = this.base[id] || {}; for (let i = l.length - 1; i >= 0; i--) if (!b[l[i].id]) return i; return -1; }
+  /* does the lesson file on disk (if any) still match? lesson = its name */
+  touch() { this.ver++; if (this.unsaved) return; this.unsaved = true; try { localStorage.setItem(LS_UNSAVED(this.sid), '1'); } catch {} }
+  savedAs(name, ver) {   // ver: this.ver when the file was made
+    this.lesson = name; if (ver === this.ver) this.unsaved = false;
+    try { localStorage.setItem(LS_LESSON(this.sid), name); if (!this.unsaved) localStorage.removeItem(LS_UNSAVED(this.sid)); } catch {}
+  }
+  hasNotes() { return Object.values(this.ink).some(l => l.some(m => m.t === 'text')); }
+  /* a page from a lesson file */
+  put(id, {marks, r, off}) { if (off) this.setHidden(id, true); if (r) this.setRotation(id, r); if (marks.length) { this.ink[id] = marks.map(m => ({...m, item:id})); for (const m of marks) this.notMine(id, m.id); this.bump(id); this.save(); } }
   get(id) { return this.ink[id] || (this.ink[id] = []); }
   has(id) { return !!(this.ink[id] && this.ink[id].length); }
+  /* annotation layer: shown() is what may be drawn or sent anywhere; get() is everything */
+  hidden(id) { return !!this.off[id]; }
+  shown(id) { return this.off[id] && !this.peek ? [] : this.get(id); }   // peek: a pen screen still sees what is hidden, faintly (see viewer.js)
+  setHidden(id, on) { if (this.hidden(id) === !!on) return false; if (on) this.off[id] = 1; else delete this.off[id]; this.saveOff(); return true; }
+  saveOff() { try { localStorage.setItem(LS_OFF(this.sid), JSON.stringify(this.off)); } catch {} this.touch(); this.onSave && this.onSave(); }
+  /* one mark; call snapshot() first */
+  add(id, m) { this.get(id).push(m); this.bump(id); }
+  replace(id, m) { const l = this.get(id), i = l.findIndex(x => x.id === m.id); if (i >= 0) l[i] = m; this.bump(id); }
+  remove(id, markId) { this.ink[id] = this.get(id).filter(x => x.id !== markId); this.bump(id); }
+  bump(id) { this.revs[id] = (this.revs[id] || 0) + 1; }   // an edit can leave the size of the list the same: the grid looks at this too
   rotation(id) { return this.rot[id] || 0; }
   setRotation(id, r) { this.rot[id] = ((r % 360) + 360) % 360; this.saveRot(); }
   save() {
+    this.onSave && this.onSave();   // sync.js: dates and sends what changed
     for (const k of Object.keys(this.ink)) if (!this.ink[k].length) delete this.ink[k];
-    try { localStorage.setItem(LS_INK(this.sid), JSON.stringify(this.ink)); } catch { /* quota: ink stays in memory */ }
+    try { localStorage.setItem(LS_BASE(this.sid), JSON.stringify(this.base)); } catch {}
+    try { localStorage.setItem(LS_INK(this.sid), JSON.stringify(this.ink)); } catch { if (!this.full) { this.full = true; this.onFull && this.onFull(); } }   // quota: ink stays in memory only
+    this.touch();
   }
-  saveRot() { try { localStorage.setItem(LS_ROT(this.sid), JSON.stringify(this.rot)); } catch {} }
+  saveRot() { try { localStorage.setItem(LS_ROT(this.sid), JSON.stringify(this.rot)); } catch {} this.touch(); this.onSave && this.onSave(); }
+  /* a mark from another screen (m = null: deleted there). The history here gets it too, so undo here never takes back work done there */
+  merge(id, m, markId) {
+    const l = this.get(id), i = l.findIndex(x => x.id === markId), hist = [...(this.undo[id] || []), ...((this.redo && this.redo[id]) || [])];
+    if (m) { if (i >= 0) l[i] = m; else { l.push(m); if (!hist.some(h => h.some(x => x.id === markId))) this.notMine(id, markId); } } else if (i >= 0) l.splice(i, 1);
+    for (const h of hist) { const j = h.findIndex(x => x.id === markId); if (!m) { if (j >= 0) h.splice(j, 1); } else if (j >= 0) h[j] = m; else if (i < 0) h.push(m); }
+    this.bump(id);
+  }
   /* undo / redo history per item (in memory): entries are snapshots of the whole stroke list */
   snapshot(id) {   // call before a change (new stroke, clear); a new change drops the redo stack
     (this.undo[id] || (this.undo[id] = [])).push(this.get(id).slice()); if (this.undo[id].length > 50) this.undo[id].shift();
     if (this.redo) delete this.redo[id];
   }
-  canUndo(id) { return !!((this.undo[id] && this.undo[id].length) || (this.ink[id] && this.ink[id].length)); }
+  canUndo(id) { const now = this.ink[id] || []; return (this.undo[id] || []).some(h => !this.alike(h, now)) || this.ownLast(id) >= 0; }
+  alike(a, b) { return a.length === b.length && a.every((x, i) => x === b[i]); }
   canRedo(id) { return !!(this.redo && this.redo[id] && this.redo[id].length); }
   undoLast(id) {
     if (!this.canUndo(id)) return false;
     this.redo = this.redo || {};
     (this.redo[id] || (this.redo[id] = [])).push(this.get(id).slice());
-    const h = this.undo[id];
+    const h = this.undo[id], now = this.get(id);
+    while (h && h.length && this.alike(h[h.length - 1], now)) h.pop();   // its change was taken back on another screen
     if (h && h.length) this.ink[id] = h.pop();
-    else this.ink[id].pop();   // strokes loaded from storage have no history: take them back one by one
+    else this.ink[id].splice(this.ownLast(id), 1);   // after a reload there is no history: your own strokes go one by one, lesson marks stay
     this.save(); return true;
   }
   redoLast(id) {
@@ -114,15 +150,16 @@ export class InkStore {
   /* board background switched dark ↔ light: pen marks keep their slot, take the other palette's colour.
      Applies to the live list and every undo / redo snapshot, so undo never brings back the old colours. */
   remap(id, from, to) {
-    const seen = new Set(), lists = [this.get(id), ...(this.undo[id] || []), ...((this.redo && this.redo[id]) || [])];
-    for (const l of lists) for (const s of l) {
-      if (seen.has(s) || isHl(s)) continue; seen.add(s);
-      const k = typeof s.s === 'number' && s.s >= 0 && s.s < to.length ? s.s : nearest(s.c, from);
-      s.s = k; s.c = to[k];
-    }
+    const seen = new Map(), lists = [this.get(id), ...(this.undo[id] || []), ...((this.redo && this.redo[id]) || [])];
+    for (const l of lists) l.forEach((s, i) => {
+      if (isHl(s)) return;
+      if (!seen.has(s)) { const k = typeof s.s === 'number' && s.s >= 0 && s.s < to.length ? s.s : nearest(s.c, from); seen.set(s, {...s, s:k, c:to[k]}); }
+      l[i] = seen.get(s);
+    });
+    this.bump(id);
     this.save();
   }
   clear(id) { if (!this.has(id)) return false; this.snapshot(id); this.ink[id] = []; this.save(); return true; }
-  drop(id) { delete this.ink[id]; delete this.rot[id]; delete this.undo[id]; if (this.redo) delete this.redo[id]; this.save(); this.saveRot(); }
-  static wipe(sid) { for (const k of [LS_INK(sid), LS_ROT(sid), `cast.boards.${sid}`, `cast.order.${sid}`]) localStorage.removeItem(k); }   // boards too (see boards.js)
+  drop(id) { delete this.off[id]; this.saveOff(); delete this.ink[id]; delete this.rot[id]; delete this.base[id]; delete this.undo[id]; if (this.redo) delete this.redo[id]; this.save(); this.saveRot(); }
+  static wipe(sid) { for (const k of [LS_INK(sid), LS_ROT(sid), LS_OFF(sid), LS_BASE(sid), LS_UNSAVED(sid), LS_LESSON(sid), `cast.boards.${sid}`, `cast.order.${sid}`, `cast.sync.${sid}`, `cast.cur.${sid}`]) localStorage.removeItem(k); }   // boards too (see boards.js)
 }

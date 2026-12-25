@@ -118,10 +118,10 @@ await section('ui', async () => {
   // second screen of the same teacher
   const t2 = await newPage(br, 1280, 800); await t2.browserContext().setCookie(pptrCookie(ck)); await t2.goto(U + '/'); await wait(1800);
   const before = await view(); await t2.keyboard.press('ArrowLeft'); await wait(700); ok((await view()).w === before.w, 'the teacher\'s other screen does not disturb viewers');
-  await t2.evaluate(() => document.getElementById('watchChip').click()); await wait(300); ok(await bodyHas(t2, /another screen is being shown/i), 'other screen says so');
-  await t2.click('#watchTake'); await wait(300); await t2.click('#watchDone');
+  ok(await t2.evaluate(() => !document.getElementById('watchChip').getClientRects().length), 'class viewing belongs to the main screen');
+  await t2.click('#penChip'); await wait(200); await t2.click('#askYes'); await wait(700);
   await t2.evaluate(() => document.querySelectorAll('#strip .thumb')[1].click()); const a = await sees(v => v.w === 400); await t2.evaluate(() => document.querySelectorAll('#strip .thumb')[0].click());
-  ok(!!a && !!(await sees(v => v.w === 600)), 'and can take over');
+  ok(!!a && !!(await sees(v => v.w === 600)), 'made the main screen, it takes the class with it');
   // QR link in a second viewer, then a dropped connection
   const url = await req(api(s.sid), { key: s.hostKey }).then(r => `${U}/v#${s.sid}.${r.json.watch.key}`);
   const c2 = await newPage(br, 1024, 768); await c2.goto(url); ok(!!(await until(() => c2.evaluate(() => document.body.dataset.state === 'live' && document.querySelector('.frame img')?.naturalWidth === 600))), 'QR link opens straight into the picture');

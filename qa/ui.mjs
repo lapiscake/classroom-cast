@@ -53,4 +53,14 @@ export const toolbarLabels = page => page.evaluate(() => {
   return [...bar.querySelectorAll('button')].filter(b => { const r = b.getBoundingClientRect(); const s = getComputedStyle(b); return r.width > 0 && r.height > 0 && !b.closest('[hidden]') && s.visibility !== 'hidden' && s.display !== 'none'; })
     .map(b => (b.getAttribute('aria-label') || b.textContent || '').trim().replace(/\s+/g, ' '));
 });
+/* v1.13: Save asks lesson or pictures; the ZIP is behind Pictures. */
+export const savePics = async p => { await p.waitForSelector('#saveDlg[open]', { timeout: 4000 }); await p.click('#savePics'); };
 export { ok, wait };
+
+// v1.14.1: Settings is in ⋯ More (Start screen: its own button)
+export const openSettings = async p => {
+  if (await p.evaluate(() => !document.getElementById('menu').hidden)) return;
+  if (await p.evaluate(() => !!document.getElementById('gateSettings')?.getClientRects().length)) await p.click('#gateSettings');
+  else { await p.mouse.move(400, 300); await p.evaluate(() => { if (document.getElementById('moreMenu').hidden) document.getElementById('moreBtn').click(); }); await new Promise(r => setTimeout(r, 150)); await p.click('#mSettings'); }
+  await new Promise(r => setTimeout(r, 250));
+};

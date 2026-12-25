@@ -75,3 +75,4 @@ try {
   await endSession(sid, key);
 } catch (e) { ok(false, 'crashed: ' + e.message); }
 await br.close(); process.exit();
+process.exit();

@@ -4,7 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import { U, OUT, login, pptrCookie, req, api, upload, jpeg, setRole, readZip } from './lib.mjs';
-import { ok, wait, launch, newPage, find, click, bodyHas, until, ls, closeGuide, shot, advanced } from './ui.mjs';
+import { savePics, ok, wait, launch, newPage, find, click, bodyHas, until, ls, closeGuide, shot, advanced } from './ui.mjs';
 
 const br = await launch();
 const section = async (name, fn) => { try { await fn(); } catch (e) { ok(false, name + ' crashed: ' + e.message); } };
@@ -95,14 +95,14 @@ try {
     const n0 = (await items(t, sid, pid)).length;
     await tool(t, 'Text', 't');
     await t.mouse.click(560, 360); await wait(300);
-    await t.keyboard.type('Hello'); await t.keyboard.press('Enter'); await wait(400);
+    await t.keyboard.type('Hello'); await t.keyboard.press('Escape'); await wait(400);
     const it = await items(t, sid, pid);
-    ok(it.length === n0 + 1 && it.at(-1)?.text === 'Hello', 'Text: click, type "Hello", Enter -> item with text "Hello"');
+    ok(it.length === n0 + 1 && it.at(-1)?.text === 'Hello', 'Text: click, type "Hello", Esc -> item with text "Hello"');
     const tx = it.at(-1) || {};
     ok(typeof tx.x === 'number' && tx.x >= 0 && tx.x <= 1 && typeof tx.y === 'number' && 'size' in tx, 'text item stored as {x, y, text, size, colour} (normalised)');
     await tool(t, 'Text', 't');
-    await t.mouse.click(600, 420); await wait(300); await t.keyboard.type('Nope'); await t.keyboard.press('Escape'); await wait(300);
-    ok((await items(t, sid, pid)).length === n0 + 1, 'Esc cancels a text entry');
+    await t.mouse.click(600, 420); await wait(300); await t.mouse.click(700, 250); await wait(300); if (await t.$('textarea.ink-text')) await t.keyboard.press('Escape'); await wait(300);
+    ok((await items(t, sid, pid)).length === n0 + 1, 'an empty text note is not kept');
     // undo / redo
     const n1 = (await items(t, sid, pid)).length;
     await t.keyboard.down('Control'); await t.keyboard.press('z'); await t.keyboard.up('Control'); await wait(300);
@@ -131,7 +131,7 @@ try {
     const DL = path.join(OUT, 'dl-v06'); fs.rmSync(DL, { recursive: true, force: true }); fs.mkdirSync(DL, { recursive: true });
     const cdp = await br.target().createCDPSession();
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DL, browserContextId: t.browserContext().id });
-    await click(t, 'Save ZIP button', /save zip/i, ['[data-act=zip]'], 's');
+    await click(t, 'Save ZIP button', /save zip/i, ['[data-act=zip]'], 's'); await savePics(t);
     const f = await until(() => fs.readdirSync(DL).find(x => x.endsWith('.zip')), 15000);
     const z = f ? readZip(fs.readFileSync(path.join(DL, f))) : [];
     console.log('  zip: ' + z.map(e => e.name).join(' '));
@@ -189,3 +189,4 @@ try {
   await req(api(sid), { method: 'DELETE', key });
 } catch (e) { console.log('Error ' + e.message); }
 await br.close();
+process.exit();

@@ -22,6 +22,12 @@ export const LS_TRUST = 'cast.trust';  // trusted-phone token
 export const LS_NAME = 'cast.name';
 export const LS_PDFTIP = 'cast.pdfTip';   // sid of the session in which the "complex PDFs" note was dismissed
 export const LS_INK = sid => `cast.ink.${sid}`;
+/* drawings, notes and boards of old sessions left in this browser: everything except the sessions named */
+export function wipeDrawings(keep) {
+  try {
+    for (const k of Object.keys(localStorage)) { const m = k.match(/^cast\.(?:ink|rot|inkoff|base|unsaved|lesson|boards|order|sync|cur)\.([0-9A-Z]{26})$/i); if (m && !keep.includes(m[1])) localStorage.removeItem(k); }
+  } catch { /* storage off */ }
+}
 export const api = sid => `/api/sessions/${sid}`;
 export const wsUrl = sid => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/sessions/${sid}/ws`;
 export const camUrl = sid => `${location.origin}/c#${sid}`;

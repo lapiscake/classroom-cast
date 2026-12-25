@@ -14,10 +14,13 @@ Cast puts student work on the classroom screen. Take a photo with your phone, an
 | | |
 |---|---|
 | **Teacher's phone** | Choose up to 10 photos at a time, or a PDF up to 5 MB. They go straight to the big screen. |
+| **Your iPad or phone as a pen screen** | Switch from Upload to Annotate: write on it and see it on the big screen. No sign-in needed; you approve it once with the QR code. |
 | **Student devices** | Their photos wait in an Inbox until the teacher shows them. |
-| **Big screen** | Zoom, rotate, full screen, pen, highlighter, shapes, text, laser pointer, blank boards, compare, grid view, blank screen. |
+| **Big screen** | Zoom, rotate, full screen, pen, highlighter, shapes, laser pointer, blank boards, compare, grid view, blank screen. |
+| **Text notes** | Type on a slide, then hide a note behind a coloured dot and tap to reveal it, for example an answer. |
+| **Lessons** | Prepare slides, drawings and notes ahead of time, save them as one file, and open it in a later session. |
 | **Let class watch** | Students follow the big screen on their own devices, read-only, with a separate code. |
-| **Finish** | Save everything as a ZIP, with the drawings, then end the session. |
+| **Finish** | Save a lesson to open again, or a ZIP of pictures with the drawings, then end the session. |
 
 Simple mode (default) shows only a few buttons. Advanced mode shows them all. Press `?` in the app for the guide and keyboard shortcuts.
 
@@ -45,7 +48,11 @@ The front end is plain JavaScript with no framework, bundled by esbuild. Heavy w
 
 If Cast is open on several screens, one of them converts a PDF sent from the phone and all of them get the pages. Computers go first; an iPad or phone steps in after 5 seconds. Complex PDFs, such as Adobe Illustrator designs, may be slow or fail on an iPad or phone, so use a computer for those.
 
-Drawings and boards are stored in the teacher's browser, not on the server. If class viewing is on, they are relayed to viewers but not saved. A second screen signed in to the same account sees the same photos, but not the drawings or boards.
+Drawings, notes and boards are stored in the teacher's browsers, not on the server. The teacher's screens keep each other up to date: every screen has a full copy, the server passes changes on without saving them, and the newest change wins. What you draw offline arrives when the device reconnects. If class viewing is on, visible drawings are passed on to viewers the same way.
+
+One screen is the main screen (the one on the projector); it saves lessons and runs class viewing. The teacher's other devices are pen screens. A device approved as the teacher's own can see all slides and hidden notes, so only approve devices you control. Student devices never can.
+
+A lesson file (`.castlesson`) is a ZIP with the slides and a `lesson.json`. It has no student or device names in its data, but it does contain hidden notes.
 
 ### Folders
 

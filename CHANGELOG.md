@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.14.3 (2026-12-25)
+- Undo, Redo and Hide marks now match the slide on screen. After changing slides or reloading they showed the state of the slide before.
+- Refreshing keeps the slide you were on, on the main screen and on a pen screen. Before, it jumped to the last slide.
+
+## 1.14.2 (2026-12-25)
+- Undo only takes back your own changes. It no longer removes marks that came with an opened lesson or were drawn on another screen. Your own strokes can still be undone after a reload.
+
+## 1.14.1 (2026-12-25)
+- More has every action in both modes, in two short columns. Settings only has preferences and fits without scrolling.
+- Advanced mode: More replaces the gear on the toolbar.
+- Phones held upright: one row of buttons, and a pen bar across the top with nothing cut off.
+
+## 1.14.0 (2026-12-25)
+- Pen screen: write on your iPad or phone and see it on the main screen. Join with the QR code, get approved as My phone or iPad, then switch from Upload to Annotate at the top. No sign-in needed. Signing in on a second device works too.
+- Slides, boards, drawings, text notes, order, rotation and hidden states are now the same on all your screens. What you draw offline arrives when the device is back.
+- Show puts the pen screen's slide on the main screen. Hidden notes look faint on the pen screen and stay hidden on the main one.
+- One screen is the main screen: it saves lessons and runs class viewing. Tap Pen screen at the top to switch (when signed in).
+- Phones held upright: the toolbar uses two rows, so no button is cut off. The Shapes icon was blank on phones and in full screen; fixed.
+- Privacy: a device approved as your own (also a remembered one) can now see all slides and hidden notes. Before, it could only send. Students never can.
+
+## 1.13.0 (2026-12-25)
+- Lessons: prepare slides, drawings and notes ahead of time, save them as one lesson file and open it again in a later session. Everything stays editable, and hidden notes stay hidden until you reveal them.
+- Save (S) now asks: Lesson, to open again in Cast, or Pictures, the ZIP to share or print.
+- Open lesson is in More and in Settings; you can also drop the file on Cast. Its slides go after the ones already there.
+- "Not saved" at the top shows when a lesson has changes you have not saved. End session warns about them too.
+- A lesson file never contains the names of students or devices. It does contain your hidden notes, so don't share it with students.
+
+## 1.12.0 (2026-12-25, released with 1.13.0)
+- Text notes: a Text button in the pen bar, in Simple and Advanced mode. Click and type; the box grows and wraps by itself, and a handle on its side sets the width. Click outside or press Esc to finish.
+- Notes can be edited later: with Text on, tap to select, tap again to edit, drag to move (while typing, drag the dashed border). A small bar changes the text size and the background (card, yellow, none), picks the dot colour, hides or deletes the note.
+- With Hand, tap a note to close it to a coloured dot, and tap the dot to open it, for example to reveal an answer. Students watching on their own device only get the dot.
+- Hide marks / Show marks on the toolbar hides everything drawn or written on the page. Hidden marks are left out of the ZIP's annotated pictures.
+- The Shapes button now holds only shapes. S / M / L sets the pen width only.
+- Changed: Enter makes a new line in text, and Esc keeps the text (it used to discard it).
+
 ## 1.11.2 (2026-12-24)
 - PDF from the phone with Cast open on several screens: a computer converts it, the one used last first. iPads and phones wait 5 seconds and only step in if no computer does.
 - The other screens say "PDF is being added on another screen".

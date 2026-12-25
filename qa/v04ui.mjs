@@ -4,7 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import { U, OUT, login, pptrCookie, req, api, upload, jpeg, jpegFile, join, setRole, readZip, photoAction } from './lib.mjs';
-import { ok, wait, launch, newPage, find, click, bodyHas, until, ls, closeGuide, shot, advanced } from './ui.mjs';
+import { savePics, ok, wait, launch, newPage, find, click, bodyHas, until, ls, closeGuide, shot, advanced, openSettings } from './ui.mjs';
 
 const br = await launch();
 const section = async (name, fn) => { try { await fn(); } catch (e) { ok(false, name + ' crashed: ' + e.message); } };
@@ -16,7 +16,7 @@ const clearStage = async t => { for (let i = 0; i < 5 && !(await stageAtCenter(t
 const blobCount = t => t.evaluate(() => new Set([...document.querySelectorAll('img')].filter(i => i.src.startsWith('blob:') && i.naturalWidth > 0 && i.getBoundingClientRect().width > 0).map(i => i.src)).size);
 async function settingsToggle(t, label, re) {
   await wake(t);
-  await click(t, 'Settings button', /settings/i, ['[data-act=settings]']); await wait(300);
+  await openSettings(t);
   const el = await find(t, `Settings toggle "${label}"`, re, [], { visibleOnly: true });
   if (el) { await el.click(); await wait(300); }
   await t.keyboard.press('Escape'); await wait(200);
@@ -40,7 +40,7 @@ try {
     await section('no warning chip', async () => ok(!(await bodyHas(t, /ends in \d+\s*min/i, 1500)), 'no "Ends in" chip while more than 15 min remain'));
   } else await section('time warning', async () => {
     ok(await bodyHas(t, /ends in/i, 4000), 'time-warning chip "Ends in …" shows when <= 15 min remain');
-    ok(!(await visibleBtn(t, 'chip Save ZIP', /save zip/i, { quiet: true })), 'chip hides "Save ZIP" while there is nothing to save');
+    ok(!(await visibleBtn(t, 'chip Save', /^save…$/i, { quiet: true })), 'chip hides "Save" while there is nothing to save');
     ok(await click(t, '"+1 hour" button', /^\+\s?1 hour$/i, []), 'chip has "+1 hour"');
     const e2 = await until(async () => { const r = await req('/api/my/session', { cookie: ck }); return r.json?.expiresAt - Date.now() > 30 * 60e3 && r.json.expiresAt; }, 5000);
     ok(!!e2, '"+1 hour" extends the session by an hour');
@@ -145,7 +145,7 @@ try {
     const DL = path.join(OUT, 'dl-v04'); fs.rmSync(DL, { recursive: true, force: true }); fs.mkdirSync(DL, { recursive: true });
     const cdp = await br.target().createCDPSession();
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DL, browserContextId: t.browserContext().id });
-    await click(t, 'Save ZIP button', /save zip/i, ['[data-act=zip]'], 's');
+    await click(t, 'Save ZIP button', /save zip/i, ['[data-act=zip]'], 's'); await savePics(t);
     const f = await until(() => fs.readdirSync(DL).find(x => x.endsWith('.zip')), 15000);
     const names = f ? readZip(fs.readFileSync(path.join(DL, f))).map(e => e.name).join(' ') : '';
     console.log('  zip: ' + names);
@@ -180,3 +180,4 @@ try {
   await req(api(sid), { method: 'DELETE', key });
 } catch (e) { console.log('Error ' + e.message); }
 await br.close();
+process.exit();

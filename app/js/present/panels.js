@@ -2,7 +2,7 @@
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const btn = (text, cls, label, fn) => { const b = el('button', cls || 'btn', text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.onclick = fn; return b; };
-export const ROLE_LABEL = {pending:'Waiting', student:'Student', teacher:'My phone', denied:'Denied'};
+export const ROLE_LABEL = {pending:'Waiting', student:'Student', teacher:'My phone or iPad', denied:'Denied'};
 
 function ago(ms) {
   if (!ms) return '';
@@ -27,7 +27,7 @@ export function renderRequests(box, devices, act, nameOf = d => d.name, phoneFir
     rem.append(cb, document.createTextNode(' Remember'));
     row.append(
       btn('Student', phoneFirst ? 'btn' : 'btn primary', `Allow ${nm} as student`, () => act.role(d, 'student')),
-      btn('My phone', phoneFirst ? 'btn primary' : 'btn', `Allow ${nm} as my phone`, () => act.role(d, 'teacher', cb.checked)),
+      btn('My phone or iPad', phoneFirst ? 'btn primary' : 'btn', `Allow ${nm} as my phone or iPad`, () => act.role(d, 'teacher', cb.checked)),
       btn('Deny', 'btn ghost', `Deny ${nm}`, () => act.role(d, 'denied')),
     );
     card.append(t, row, rem);

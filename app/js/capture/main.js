@@ -1,7 +1,7 @@
 /* Cast — phone / student capture page (/c#<sid>, /j, /j/<code>). See README.md (photo library only, no camera). */
 import {
   api, LS_DEV, LS_PDFTIP, LS_TRUST, LS_NAME, CODE_ALPHABET, CODE_LEN, NAME_MAX,
-  STUDENT_UPLOAD_GAP_MS, PHONE_PDF_MAX, PDF_PART, uuid, deviceAuth,
+  STUDENT_UPLOAD_GAP_MS, PHONE_PDF_MAX, PDF_PART, uuid, deviceAuth, LS_HOST, wipeDrawings,
 } from '../shared/proto.js';
 import { encode, fileToCanvas, thumbUrl } from './image.js';
 import { UploadQueue } from './queue.js';
@@ -12,7 +12,7 @@ const $ = id => document.getElementById(id);
 const el = {
   app: $('app'), dot: $('dot'), who: $('who'), count: $('count'),
   strip: $('strip'), choose: $('choose'), undo: $('undo'), debug: $('debug'),
-  pickGal: $('pick-gallery'), choosePdf: $('choose-pdf'), pickPdf: $('pick-pdf'), hint: $('ready-hint'),
+  pickGal: $('pick-gallery'), choosePdf: $('choose-pdf'), annotate: $('annotate'), pickPdf: $('pick-pdf'), hint: $('ready-hint'),
   pdfBox: $('pdf-box'), pdfText: $('pdf-text'), pdfFill: $('pdf-fill'), pdfStop: $('pdf-stop'), pdfNote: $('pdf-note'), pdfTip: $('pdf-tip'), toast: $('toast'),
   codeForm: $('code-form'), boxes: [...document.querySelectorAll('#code-boxes .cb')], codeErr: $('code-err'), codeGo: $('code-go'),
   nameForm: $('name-form'), name: $('name'), nameErr: $('name-err'), join: $('join'),
@@ -94,8 +94,10 @@ function teardownSocket() {
 function toJoinPage() { location.replace('/j'); }
 
 /** Session over / denied / removed: clear cast.dev. Trusted phones go back to waiting for a live session. */
+/* drawings made here as a pen screen: only for the session this phone is in (or is signed in to) */
+function tidy() { let h = null; try { h = JSON.parse(ls.get(LS_HOST)); } catch { /* ignore */ } wipeDrawings([dev?.sid, h?.sid].filter(Boolean)); }
 function finish(title, text) {
-  ls.del(LS_DEV); dev = null;
+  ls.del(LS_DEV); dev = null; tidy();
   store.clear();
   if (ls.get(LS_TRUST)) {
     message(title, 'Waiting for your next session…', { leave: true, retry: phoneEntry });
@@ -108,7 +110,7 @@ const ended = () => finish('Session ended', 'Scan a new code.');
 function leave() {
   if (!confirm('Leave this class on this device?')) return;
   teardownSocket();
-  ls.del(LS_DEV); ls.del(LS_TRUST);
+  ls.del(LS_DEV); ls.del(LS_TRUST); dev = null; tidy();
   store.clear().finally(toJoinPage);
 }
 
@@ -296,7 +298,7 @@ function startDevice(knownRole, status) {
   teardownSocket();
   role = knownRole;
   restoredFor = null;
-  store.purge(dev.sid);
+  store.purge(dev.sid); tidy();
   queue = new UploadQueue({
     sid: dev.sid, deviceId: dev.deviceId,
     auth: () => deviceAuth(dev.deviceId, dev.token),
@@ -365,7 +367,8 @@ function renderTop() {
   el.dot.className = 'dot ' + (conn === 'ok' ? 'green' : conn === 'connecting' ? 'amber' : 'red');
   const c = conn === 'ok' ? 'Connected' : conn === 'connecting' ? 'Connecting…' : 'Offline';
   el.dot.title = c;
-  el.who.textContent = role === 'student' && myName ? myName : role === 'teacher' ? (conn === 'ok' ? 'My phone' : c) : c;
+  el.who.textContent = role === 'student' && myName ? myName : role === 'teacher' ? (conn === 'ok' ? 'Your device' : c) : c;
+  $('mode').hidden = role !== 'teacher'; el.who.hidden = role === 'teacher' && conn === 'ok'; el.count.hidden = role === 'teacher' && conn !== 'ok';   // room for Offline
   el.app.classList.toggle('student', role === 'student');
   el.app.classList.toggle('teacher', role === 'teacher');
   renderPdf();
@@ -582,6 +585,7 @@ function wire() {
   el.pickGal.addEventListener('change', () => onFiles(el.pickGal));
   el.choosePdf.addEventListener('click', () => { if (queue && !pdfJob) el.pickPdf.click(); });
   el.pickPdf.addEventListener('change', () => { const f = el.pickPdf.files?.[0]; el.pickPdf.value = ''; sendPdf(f); });
+  el.annotate.addEventListener('click', () => { if (pdfJob && pdfJob.q === queue) toast('Wait until the PDF is sent.'); else location.href = '/#pen'; });   // photos still going up continue when this page is open again
   el.pdfStop.addEventListener('click', stopPdf);
   $('pdf-tip-ok').addEventListener('click', () => { if (dev) ls.set(LS_PDFTIP, tipDone = dev.sid); renderPdf(); });
   new ResizeObserver(() => el.app.style.setProperty('--ctl', $('controls').offsetHeight + 'px')).observe($('controls'));   // keeps Undo clear of the buttons

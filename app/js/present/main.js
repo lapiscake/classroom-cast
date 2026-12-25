@@ -1,13 +1,14 @@
 /* Cast presenter: sign-in → live session (auto-joins on a 2nd screen) → stage with reel, inbox, devices, pen, compare, blank, ZIP, end.
    See README.md. User-supplied names are only ever written with textContent. */
 import {LS_HOST, LS_PDFTIP, LS_THEME, MAX_PHOTOS, THEMES, camUrl, joinUrlText, watchUrl, uuid} from '../shared/proto.js';
-import {authMe, createSession, mySession, myDevices, forgetDevice, signOut, Host, HttpError} from './api.js';
+import {authMe, createSession, mySession, myDevices, forgetDevice, signOut, Host, DeviceHost, savedDevice, HttpError} from './api.js';
 import {Conn} from './conn.js';
 import {InkStore, PEN_COLORS, HL_COLORS, HL_NAMES, SHAPES} from './ink.js';
 import {Viewer, input} from './viewer.js';
 import {qrSvg} from './qr.js';
 import {startLink, stopLink} from './link.js';
 import {buildZip, download} from './zip.js';
+import {buildLesson, readLesson, isLessonFile, cleanName, measure} from './lesson.js';
 import {reorderable} from './reorder.js';
 import {renderGrid, clearGridImages, forgetGridImage, paintItem} from './grid.js';
 import {buildGuide} from './guide.js';
@@ -15,6 +16,7 @@ import {fileToJpeg, isImageFile} from './image.js';
 import {openPdf, isPdfFile, parsePages, PDF_MAX_PAGES} from './pdf.js';
 import {api} from '../shared/proto.js';
 import {Caster, SCREEN_ID} from './watch.js';
+import {Sync} from './sync.js';
 import {initActivity, openActivity, closeActivity, activityOpen} from './activity.js';
 import {renderRequests, renderDevices, renderTrusted, renderInbox} from './panels.js';
 import {defaultBg, rememberBg, resetBg, BOARD_BGS, bgInfo, drawBg, bgImage, paintThumb, loadBoards, saveBoards, newBoardId, DARK_PENS, LIGHT_PENS} from './boards.js';
@@ -25,8 +27,10 @@ const S = {
   blank:false, pen:false, tool:{mode:'hand', color:PEN_COLORS[0]}, lastInk:'pen', dock:'left', collapsed:false, dockOpen:false, penColor:null, hlColor:null, order:null, grid:false, sel:new Set(), selMode:false, tiles:new Map(), mode:'single', pick:[], panes:[], active:null,
   add:false, addDismissed:false, panel:null /* 'inbox' | 'drawer' | 'menu' */, trusted:null,
   unseen:new Set(), thumbs:new Map(), inboxCards:new Map(), zipping:false, bgOpen:false,
-  watch:{on:false, n:0}, viewOpen:false, alias:new Map(), maxed:false, warned5:false, createdAt:0
+  watch:{on:false, n:0}, viewOpen:false, alias:new Map(), maxed:false, warned5:false, createdAt:0,
+  sync:null, main:null /* {by, on} */, second:false /* this is a pen screen */, dev:false /* … on the teacher's own approved device, no sign-in */
 };
+const PEN_PAGE = location.hash === '#pen';   // opened with Annotate on the phone page (/c)
 const lsBool = k => { try { return localStorage.getItem(k) === '1'; } catch { return false; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const LS_HIDE = 'cast.hideNames', LS_SOUND = 'cast.sound', LS_ALIAS = sid => `cast.alias.${sid}`;
@@ -111,6 +115,7 @@ function recentEnd() {
 /* signed in + live session → join it (resume, or a second screen); else Start */
 async function boot(msg = '', auto = false) {
   gate('busy', msg, auto);
+  if (PEN_PAGE) return bootPen();
   let me;
   try { me = await authMe(); } catch { return gate('retry', OFFLINE); }
   me_configured = me && me.configured;
@@ -124,6 +129,15 @@ async function boot(msg = '', auto = false) {
   forgetStaleCache(live && live.sid);
   if (live) return join(live, msg);
   gate('start', msg, auto); $('startBtn').focus();
+}
+
+/* the teacher's own phone or iPad, approved on the main screen: a pen screen without sign-in */
+const toPhonePage = () => location.replace('/c');
+async function bootPen() {
+  const dev = savedDevice(); if (!dev) return toPhonePage();
+  const host = new DeviceHost(dev);
+  try { enter(host, await host.info(), true); }
+  catch (e) { if (e instanceof HttpError && e.status < 500) toPhonePage(); else gate('retry', OFFLINE); }   // that page explains: ended, removed, waiting
 }
 
 function forgetStaleCache(sid) {   // cast.host is only a cache: drop ink of an old session
@@ -163,9 +177,18 @@ document.addEventListener('click', e => { if (!$('acctMenu').hidden && !e.target
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('acctMenu').hidden) { setAcct(false); $('acctBtn').focus(); e.stopImmediatePropagation(); } }, true);
 $('retryBtn').onclick = () => boot();
 
+/* the slide on screen survives a refresh: per tab, and per browser for the main screen (tab closed by accident) */
+const SS_CUR = 'cast.cur', LS_CUR = sid => `cast.cur.${sid}`;
+function keepCur(id) { const sid = S.host.sid; try { sessionStorage.setItem(SS_CUR, sid + ':' + id); } catch {} if (!S.second) lsSet(LS_CUR(sid), id); }
+function lastCur(sid) {   // {id, tab: it was open in this very tab}
+  try { const [s, id] = (sessionStorage.getItem(SS_CUR) || '').split(':'); if (s === sid && id) return {id, tab:true}; return {id:localStorage.getItem(LS_CUR(sid)) || '', tab:false}; } catch { return {id:'', tab:false}; }
+}
+const reloaded = () => { try { return performance.getEntriesByType('navigation')[0].type === 'reload'; } catch { return false; } };
+
 /* ---------- session ---------- */
-function enter(host, info) {
-  S.host = host; S.store = new InkStore(host.sid); S.order = null; S.grid = false; S.sel.clear(); S.selMode = false;
+function enter(host, info, dev = false) {
+  S.dev = dev; S.main = null; S.second = null; S.enteredAt = Date.now(); document.body.classList.toggle('pen-dev', dev);
+  S.host = host; S.store = new InkStore(host.sid); S.store.onFull = () => toast('This browser’s storage is full. Save your lesson now: a reload would lose your latest marks.', 0); S.order = null; S.grid = false; S.sel.clear(); S.selMode = false;
   S.photos = []; S.inbox = []; S.devices = new Map(); S.views = new Map();
   S.code = info.code != null ? String(info.code) : ''; S.joinOpen = info.joinOpen !== false; S.expiresAt = info.expiresAt || 0;
   S.createdAt = info.createdAt || 0; S.prevLive = -1; S.maxed = false; S.warned5 = false; S.viewOpen = false; loadAlias(host.sid);
@@ -174,7 +197,7 @@ function enter(host, info) {
   for (const b of loadBoards(host.sid)) S.photos.push({...b, board:true});
   sortAll();
   for (const d of info.devices || []) S.devices.set(d.id, d);
-  S.idx = S.photos.length - 1;
+  const last = lastCur(host.sid), at = S.photos.findIndex(p => p.id === last.id); S.idx = at >= 0 ? at : S.photos.length - 1;
   $('gate').hidden = true; $('app').hidden = false; document.body.classList.remove('at-gate');
   $('stage').className = 'stage'; $('stage').innerHTML = '<div id="paneA"></div>';
   S.panes = [makePane($('paneA'))]; S.active = S.panes[0];
@@ -182,11 +205,74 @@ function enter(host, info) {
   $('inboxList').textContent = ''; S.inboxCards.clear();
   $('qrBig').textContent = ''; $('qrBig').append(qrSvg(camUrl(host.sid), 'QR code to add a device'));
   setWatchState(info.watch);
-  S.conn = new Conn(host.sid, host.key, {onMsg, onStatus, onTrouble:checkAlive});
+  S.sync = new Sync(host.sid, S.store, SCREEN_ID, {
+    items:() => S.photos, order:() => S.photos.map(p => p.id), cur:() => curId() || '', second:() => !!S.second,
+    busy:m => S.panes.some(p => p.cur === m), send:m => !!S.conn && S.conn.send(m), on:remote,
+  });
+  S.sync.placed = at >= 0 && last.tab && reloaded();   // a refreshed pen screen stays on its slide; a newly opened one goes to the main screen's
+  S.linked = false; setMain(dev ? info.main : null);   // a signed-in screen learns its place when it is connected
+  S.conn = new Conn(host.sid, () => dev ? {role:'pen', id:host.dev.deviceId, token:host.dev.token, by:SCREEN_ID} : {role:'host', key:host.key, by:SCREEN_ID, ...(S.linked ? {want:S.second ? 'pen' : 'main'} : {})}, {onMsg, onStatus, onTrouble:checkAlive});
   renderAll();
   if (S.idx >= 0) showIdx(S.idx);
   tick(); wake(); initGuide();
 }
+
+/* ---------- v1.14: main screen and pen screens (see sync.js; the server decides who is main) ---------- */
+function setMain(main) {
+  const was = S.second, off = S.main && S.main.on && main && !main.on;
+  S.main = main || null; S.second = S.dev || !!(main && main.by && main.by !== SCREEN_ID);
+  S.store.peek = S.second; document.body.classList.toggle('second', S.second);
+  const chip = $('penChip'), on = !!(main && main.on); chip.hidden = !S.second;
+  chip.textContent = on ? 'Pen screen' : S.dev ? 'Main offline' : 'Main screen offline'; chip.classList.toggle('off', !on);
+  if (S.second && off) toast('The main screen is offline. Keep drawing: it arrives when that screen is back.', 5000);
+  if (was === S.second) return;
+  if (S.second) {
+    S.panel = null; S.add = S.blank = false; if (S.mode !== 'single') exitCompare();
+    toast('This is a pen screen. What you draw here appears on the main screen.', 5000);
+  } else if (was) {
+    toast('This is now the main screen.');
+    if (S.claim && S.watch.on && S.watch.by !== SCREEN_ID) postWatch({on:true, by:SCREEN_ID});   // the class follows
+  }
+  S.claim = false;
+  for (const p of S.panes) if (p.id) { p.paint(); p.refreshMini(true); }
+  renderAll();
+}
+async function claimMain() {
+  if (!await ask('Make this the main screen?', 'The other screen becomes a pen screen. Slides, drawings and notes stay on both.', 'Make main')) return;
+  S.claim = true; if (!S.conn || !S.conn.send({t:'main'})) { S.claim = false; toast('No connection. Try again in a moment.'); }
+}
+async function aboutPen() {
+  if (!S.dev) return claimMain();
+  toast('The main screen is offline. What you draw here arrives when it is back.', 5000);
+}
+function showOnMain() {
+  const id = curId(); if (!id) return;
+  toast(S.sync.show(id) && S.main && S.main.on ? 'Shown on the main screen' : 'The main screen is offline.');
+}
+/* what the other screens changed */
+const quietly = fn => { S.quiet = true; try { fn(); } finally { S.quiet = false; } };
+const remote = {
+  board(b, isNew, live) {
+    if (isNew) S.photos.push(b); else itemOf(b.id).bg = b.bg;
+    sortAll(); saveBoards(S.host.sid, S.photos.filter(x => x.board)); S.store.touch();
+    if (!isNew) { for (const p of S.panes) if (p.wanted === b.id) setPane(p, b.id); return; }
+    if (S.second) { if (S.idx < 0) quietly(() => showIdx(0)); return; }
+    if (live) { S.addDismissed = true; quietly(() => arrived(b.id)); }
+    if (S.idx < 0) quietly(() => showIdx(S.photos.length - 1));
+  },
+  boardGone(id) { quietly(() => removePhoto(id)); renderAll(); },
+  order(ids) { S.order = ids; sortAll(); renderAll(); },
+  items(ids) {
+    for (const p of S.panes) if (ids.has(p.id)) {
+      const r = S.store.rotation(p.id);
+      if (((p.r % 360) + 360) % 360 !== r) p.setRotation(r); else { p.paint(); p.refreshMini(true); }
+    }
+    renderAll();
+  },
+  show(id) { if (!S.second && itemOf(id)) { S.addDismissed = true; quietly(() => showNow(id)); } },
+  cur(id) { if (Date.now() - S.enteredAt < 8000 && itemOf(id) && !marking()) quietly(() => showIdx(S.photos.findIndex(p => p.id === id))); },
+};
+
 /* Reel order is presenter-local (cast.order.<sid>): known ids keep their place, new items are appended by seq. */
 const LS_ORDER = sid => `cast.order.${sid}`;
 function sortAll() {
@@ -202,14 +288,16 @@ function sortAll() {
 }
 function saveOrder() {
   S.order = S.photos.map(p => p.id);   // unknown / removed ids are pruned here
-  try { localStorage.setItem(LS_ORDER(S.host.sid), JSON.stringify(S.order)); } catch {}
+  const v = JSON.stringify(S.order), k = LS_ORDER(S.host.sid);
+  try { if (v === (localStorage.getItem(k) || '[]')) return; localStorage.setItem(k, v); } catch {}
+  S.store.touch();
 }
 function moveItem(id, k) {
   const from = S.photos.findIndex(p => p.id === id); if (from < 0) return;
   const cur = S.photos[S.idx] && S.photos[S.idx].id;
   const [it] = S.photos.splice(from, 1);
   S.photos.splice(Math.max(0, Math.min(S.photos.length, k)), 0, it);
-  saveOrder();
+  saveOrder(); S.sync.reordered();
   S.idx = S.photos.findIndex(p => p.id === cur);
   renderAll();
 }
@@ -229,6 +317,7 @@ function leave() {
   host.forgetAll();
   for (const p of S.panes) p.destroy();
   S.panel = null; S.panes = []; S.active = null; S.photos = []; S.inbox = []; S.devices = new Map(); S.trusted = null; S.order = null; S.grid = false;
+  if (S.store) S.store.onSave = null; S.sync = null; S.second = S.dev = false; document.body.classList.remove('second', 'pen-dev');
   S.thumbs.clear(); S.inboxCards.clear(); S.tiles.clear(); clearGridImages();
   for (const id of ['strip', 'gridList', 'inboxList', 'qrBig', 'requests', 'devList', 'trustList']) $(id).textContent = '';
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
@@ -236,8 +325,9 @@ function leave() {
   return host;
 }
 function ended(msg) {
-  const host = leave(); if (!host) return;
+  const dev = S.dev, host = leave(); if (!host) return;
   InkStore.wipe(host.sid);
+  if (dev) return toPhonePage();
   localStorage.removeItem(LS_HOST);
   try { sessionStorage.setItem(SS_ENDED, String(Date.now())); } catch {}
   boot(msg, true);
@@ -254,7 +344,8 @@ function onStatus(s) {
 /* what class viewers see: the item(s) on the stage; nothing while blanked */
 const caster = new Caster({
   snapshot:() => ({blank:S.blank, items:S.blank || !S.host ? [] : (S.mode === 'compare' ? S.pick : [S.photos[S.idx] && S.photos[S.idx].id]).map(itemOf).filter(Boolean).map(it => ({id:it.id, r:S.store.rotation(it.id), ...(it.board ? {bg:it.bg} : {})}))}),
-  marks:id => S.store.get(id).filter(m => !S.panes.some(p => p.cur === m)),   // not the stroke being drawn
+  // not the stroke being drawn, nothing from a hidden layer, and only the place of a hidden note
+  marks:id => (S.store.hidden(id) ? [] : S.store.get(id)).filter(m => !S.panes.some(p => p.cur === m)).map(m => m.h ? {id:m.id, item:m.item, t:'text', h:true, x:m.x, y:m.y, r:m.r, d:m.d} : m),
   region:id => {
     const p = S.panes.find(q => q.id === id), v = p && p.view(); if (!v) return undefined;
     return v.full ? null : [v.x0, v.y0, v.x1, v.y1].map(n => +n.toFixed(4));
@@ -280,10 +371,11 @@ function onMsg(m) {
       const fresh = all.filter(p => p.state !== 'inbox' && !reelIds.has(p.id));
       for (const p of fresh) addReel(p);
       sortAll();
-      const last = fresh.filter(isTeacherPhoto).pop();
+      if ('main' in m) setMain(m.main); S.linked = true;
+      const last = !S.second && fresh.filter(isTeacherPhoto).pop();
       if (last) arrived(last.id); else for (const p of fresh) { S.unseen.add(p.id); pulse(p.id); }
       if (S.idx < 0 && S.photos.length) showIdx(S.photos.length - 1);
-      setWatchState(m.watch); caster.resync();   // (re)connected: viewers may have missed something
+      setWatchState(m.watch); caster.resync(); S.sync.hi();   // (re)connected: viewers may have missed something
       for (const x of m.pdfs || []) phonePdf(x);   // sent while this screen was away
       renderAll(); tick(); resendShown();
       break;
@@ -294,7 +386,8 @@ function onMsg(m) {
       const known = S.photos.some(x => x.id === p.id);
       if (!known) addReel(p); else Object.assign(S.photos.find(x => x.id === p.id), p);
       sortAll();
-      if (m.show) showNow(p.id);
+      if (S.second) { if (!known && !(m.quiet && !m.mine) && (m.mine || uploading.has(m.cid))) arrived(p.id); else if (!known) { S.unseen.add(p.id); pulse(p.id); } }   // a pen screen stays on its page
+      else if (m.show) showNow(p.id);
       else if (!known && m.quiet) pulse(p.id);   // a later page of a PDF
       else if (!known) { if (isTeacherPhoto(p)) arrived(p.id); else { S.unseen.add(p.id); pulse(p.id); } }
       if (S.idx < 0 && S.photos.length) showIdx(S.photos.length - 1);
@@ -317,6 +410,9 @@ function onMsg(m) {
       renderAll();
       break;
     }
+    case 'main': setMain(m.main); break;
+    case 'sync': S.sync.receive(m); break;
+    case 'status': if (S.dev && m.status !== 'teacher') ended(''); break;
     case 'settings': if (typeof m.joinOpen === 'boolean') { S.joinOpen = m.joinOpen; renderJoin(); } break;
     case 'pdf': phonePdf(m.pdf); break;
     case 'pdf-gone': pdfGone(m.id); break;
@@ -368,6 +464,7 @@ async function load(pane, id) {
   const item = S.photos.find(p => p.id === id);
   try { const {url} = await (item && item.board ? bgImage(item.bg) : S.host.photo(id)); if (S.host && pane.wanted === id) await pane.show(id, url); }
   catch { if (pane.wanted === id) { await pane.show(id, null); pane.message('Could not load this photo'); } }
+  if (S.host && S.panes.includes(pane) && pane.id === id) renderButtons();   // pane.id changes only now: Undo, Redo and Hide marks belong to this slide
 }
 function setPane(pane, id) { const it = itemOf(id); pane.setDark(!!(it && it.board && bgInfo(it.bg).dark)); pane.wanted = id; load(pane, id); }
 
@@ -375,7 +472,7 @@ function showIdx(i) {
   if (!S.photos.length || i < 0) return;
   S.idx = Math.max(0, Math.min(S.photos.length - 1, i));
   const id = S.photos[S.idx].id;
-  S.unseen.delete(id);
+  S.unseen.delete(id); keepCur(id);
   const pane = S.mode === 'compare' ? S.active : S.panes[0];
   if (pane.wanted !== id) toolFor(id);
   if (S.mode === 'compare') { const k = S.panes.indexOf(S.active); S.pick[k] = id; setPane(S.active, id); }
@@ -384,7 +481,7 @@ function showIdx(i) {
 }
 
 const itemOf = id => S.photos.find(p => p.id === id);
-function onShown(id) { const it = itemOf(id); if (!S.blank && S.conn && !(it && it.board)) S.conn.send({t:'shown', id}); }
+function onShown(id) { const it = itemOf(id); if (!S.second && !S.blank && S.conn && !(it && it.board)) S.conn.send({t:'shown', id}); }
 function resendShown() { if (!S.blank) for (const p of S.panes) if (p.id && p.iw) onShown(p.id); }
 
 function makePane(el) {
@@ -396,9 +493,9 @@ function markActive() { for (const p of S.panes) p.el.classList.toggle('active',
 
 /* ---------- rendering ---------- */
 const liveDevices = () => [...S.devices.values()].filter(d => d.role === 'student' || d.role === 'teacher');
-const addVisible = () => S.add || (!S.addDismissed && !liveDevices().length);
+const addVisible = () => !S.second && (S.add || (!S.addDismissed && !liveDevices().length));
 
-function renderAll() { numberDevices(); renderStrip(); renderGridView(); renderInfo(); renderPanels(); renderButtons(); }
+function renderAll() { if (S.sync) S.sync.flush(); numberDevices(); renderStrip(); renderGridView(); renderInfo(); renderPanels(); renderButtons(); }
 
 function renderStrip() {
   const strip = $('strip'), want = new Set(S.photos.map(p => p.id));
@@ -425,7 +522,7 @@ function renderStrip() {
     el.querySelector('.tname').textContent = label;
     el.setAttribute('aria-label', p.board ? `Board, item ${i + 1}` : label ? `Photo ${i + 1}, ${label}` : `Photo ${i + 1}`);
     el.title = label;
-    if (p.board) paintThumb(el.querySelector('canvas'), p, S.store.get(p.id));
+    if (p.board) paintThumb(el.querySelector('canvas'), p, S.store.shown(p.id));
     el.classList.toggle('cur', p.id === cur);
     el.setAttribute('aria-selected', p.id === cur);
     el.classList.toggle('picked', S.mode !== 'single' && S.pick.includes(p.id));
@@ -472,7 +569,7 @@ function renderPanels() {
   $('add').hidden = !add;
   $('empty').hidden = add || S.photos.length > 0;
   const ready = liveDevices().length > 0;
-  $('emptyReady').hidden = !ready; $('emptyIdle').hidden = ready;
+  $('emptyReady').hidden = !ready || !!S.second; $('emptyIdle').hidden = ready || !!S.second; $('emptyPen').hidden = !S.second;
   renderJoin();
   renderRequests($('requests'), S.devices, reqActs, devName, ![...S.devices.values()].some(d => d.role === 'teacher'));
   $('inboxTray').hidden = S.panel !== 'inbox';
@@ -486,7 +583,7 @@ function renderPanels() {
     m.style.left = Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2)) + 'px'; m.style.right = 'auto';
   }
   for (const b of document.querySelectorAll('[data-ui]')) b.setAttribute('aria-pressed', b.dataset.ui === S.ui);
-  $('gearBtn').setAttribute('aria-expanded', S.panel === 'menu');
+  $('wheelBox').hidden = simple() && S.wheel === 'auto';   // Simple: only when it was changed
   $('hideNamesBtn').setAttribute('aria-checked', S.hideNames); $('soundBtn').setAttribute('aria-checked', S.sound);
   renderExtend();
   if (S.panel === 'inbox') {
@@ -512,7 +609,7 @@ function renderButtons() {
   $('prevBtn').disabled = S.idx <= 0 && S.mode === 'single';
   $('nextBtn').disabled = S.idx >= n - 1 && S.mode === 'single';
   if (!n) S.viewOpen = false;
-  $('zipBtn').disabled = !n;
+  $('saveChip').hidden = !notSaved();
   $('addBtn').setAttribute('aria-pressed', addVisible());
   $('inboxBtn').setAttribute('aria-pressed', S.panel === 'inbox');
   $('blankBtn').setAttribute('aria-pressed', S.blank);
@@ -521,6 +618,9 @@ function renderButtons() {
   $('viewBtn').setAttribute('aria-expanded', S.viewOpen); $('viewPop').hidden = !S.viewOpen;
   $('viewPop').querySelector('[data-view=fs]').setAttribute('aria-pressed', !!fsEl());
   $('cmpBtn').setAttribute('aria-pressed', S.mode !== 'single');
+  const mid = S.active && S.active.id, off = !!mid && S.store.hidden(mid), mb = $('marksBtn'), ml = off ? 'Show marks' : 'Hide marks';
+  mb.hidden = !mid || S.grid || !S.store.has(mid); mb.setAttribute('aria-pressed', off); mb.querySelector('span').textContent = ml; mb.setAttribute('aria-label', ml);
+  mb.title = off ? 'Show your drawings and notes on this page' : 'Hide your drawings and notes on this page';
   $('gridBtn').setAttribute('aria-pressed', S.grid);
   document.body.classList.toggle('grid-on', S.grid);
   $('blank').hidden = !S.blank;
@@ -536,7 +636,8 @@ function renderButtons() {
   document.body.classList.toggle('ink-on', inkOn());
   $('toolHl').setAttribute('aria-pressed', S.tool.mode === 'hl');
   $('toolLaser').setAttribute('aria-pressed', S.tool.mode === 'laser');
-  const shp = SHAPE_TOOLS.includes(S.tool.mode);
+  $('toolText').setAttribute('aria-pressed', S.tool.mode === 'text');
+  const shp = SHAPES.includes(S.tool.mode);
   $('shapesBtn').setAttribute('aria-pressed', shp); $('shapesBtn').setAttribute('aria-expanded', !!S.shapeOpen);
   const shIco = $('shapesBtn').querySelector('.sh-ico'), want = shp ? S.tool.mode : S.lastShape || '';
   if (shIco.dataset.m !== want && want) { shIco.dataset.m = want; shIco.textContent = ''; shIco.append(document.querySelector(`#shapeMenu [data-shape=${want}] svg`).cloneNode(true)); }
@@ -563,7 +664,7 @@ function tick() {
   chip.hidden = m > 15;
   el.textContent = `Ends in ${m} min`;
   if (m > 5) S.warned5 = false;
-  else if (!S.warned5) { S.warned5 = true; toast('Session ends in 5 min — Save ZIP to keep photos'); }
+  else if (!S.warned5) { S.warned5 = true; toast(S.second ? 'Session ends in 5 min. Save on the main screen to keep your slides.' : 'Session ends in 5 min. Save to keep your slides.'); }
   $('chipZip').hidden = !S.photos.length;
   renderExtend();
 }
@@ -572,7 +673,7 @@ function renderExtend() {
   const max = S.maxed || (S.createdAt && S.expiresAt >= S.createdAt + MAX_MS - 60e3);
   for (const b of [$('chipExtend'), $('extendBtn')]) { b.disabled = !!max || !!S.extending; }
   $('chipExtend').textContent = max ? 'Maximum 12 h' : '+1 hour';
-  $('extendBtn').textContent = max ? 'Maximum 12 h' : 'Extend session +1 hour';
+  $('extendBtn').textContent = max ? 'Maximum 12 h' : 'Extend +1 hour';
 }
 const hhmm = t => new Date(t).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
 async function extend() {
@@ -590,8 +691,8 @@ async function extend() {
   } finally { S.extending = false; tick(); }
 }
 $('chipExtend').onclick = extend;
-$('extendBtn').onclick = () => extend();
-$('chipZip').onclick = () => saveZip();
+$('extendBtn').onclick = () => { S.panel = null; renderAll(); extend(); };
+$('chipZip').onclick = () => openSave();
 
 /* ---------- alerts: soft WebAudio chime (opt-in) + 2 s badge pulse ---------- */
 let actx = null;
@@ -664,7 +765,7 @@ function toggleChrome() { if (S.panel) { S.panel = null; renderAll(); return wak
 document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !e.buttons) wake(); });
 document.addEventListener('pointerdown', e => {
   if (e.target.closest('.chrome, .penbar, .pickbar, .new-pill, .add, .requests, .tray, .drawer, .menu')) wake();
-  if ((S.panel === 'menu' || S.panel === 'more') && !e.target.closest('.menu, #gearBtn, #moreBtn, #gateSettings, dialog')) { S.panel = null; renderAll(); }   // click outside closes the menu
+  if ((S.panel === 'menu' || S.panel === 'more') && !e.target.closest('.menu, #moreBtn, #gateSettings, dialog')) { S.panel = null; renderAll(); }   // click outside closes the menu
 });
 
 /* ---------- actions: devices ---------- */
@@ -766,7 +867,7 @@ function rotate() {
   const p = S.active; if (!p || !p.id) return;
   S.store.setRotation(p.id, S.store.rotation(p.id) + 90);
   for (const q of S.panes) if (q.id === p.id) q.setRotation(q.r + 90);   // unwrapped, so 270 → 360 animates forward
-  caster.soon();
+  renderButtons();
 }
 
 function resetZoom() { for (const p of S.panes) p.fit('fit'); S.viewOpen = false; renderButtons(); }
@@ -778,7 +879,6 @@ $('viewPop').querySelector('[data-view=fs]').onclick = () => { S.viewOpen = fals
 /* Tools: 'hand' (default: pan / zoom / tap, never ink), 'pen', 'hl'. S.pen = pen bar open. */
 const inkOn = () => S.tool.mode !== 'hand';
 const marking = () => inkOn() && S.tool.mode !== 'laser';   // the laser never blocks auto-show or resets on item change
-const SHAPE_TOOLS = [...SHAPES, 'text'];
 function applyTool() { for (const p of S.panes) p.setTool(inkOn() ? S.tool : null); }
 function setPen(on) {   // Pen button: toggles between Hand and the last ink tool
   S.pen = on; S.tool.mode = on ? S.lastInk : 'hand';
@@ -793,18 +893,28 @@ function setTool(t) {
   if (t.color) { if (S.lastInk === 'hl') S.hlColor = t.color; else S.penColor = t.color; savePen(); }
   S.tool.color = S.lastInk === 'hl' ? S.hlColor : S.penColor || S.tool.color;
   applyTool(); renderButtons();
+  if (t.color && S.active) S.active.notes.recolour(S.tool.color, S.tool.slot);   // the selected note follows
 }
 /* switching item: photos open with Hand, boards with the last ink tool */
 function toolFor(id) {
   const it = itemOf(id); if (!it) return;
+  if (it.board && S.quiet) return;   // put here from another screen: no pen bar
   if (it.board) { if (!inkOn()) { S.pen = true; S.tool.mode = S.lastInk; applyTool(); } }
   else if (marking()) { S.tool.mode = 'hand'; applyTool(); }
 }
 
 function repaint(id) { for (const p of S.panes) if (p.id === id) { p.paint(); p.refreshMini(true); } renderStrip(); }
-function undo() { const id = S.active && S.active.id; if (id && S.store.undoLast(id)) { repaint(id); renderButtons(); } }
-function redo() { const id = S.active && S.active.id; if (id && S.store.redoLast(id)) { repaint(id); renderButtons(); } }
-function clearInk() { const id = S.active && S.active.id; if (id && S.store.clear(id)) { repaint(id); renderButtons(); } }   // one undo step restores it all
+/* the whole annotation layer of the item on screen */
+function toggleMarks() {
+  const p = S.active, id = p && p.id; if (!id || !S.store.has(id)) return;
+  p.notes.close(); S.store.setHidden(id, !S.store.hidden(id)); repaint(id); renderButtons();
+}
+/* undo and friends work on what you can see: finish typing, show the layer */
+const markedItem = () => { const p = S.active, id = p && p.id; if (id) { p.notes.finish(); if (!S.second && S.store.setHidden(id, false)) { repaint(id); renderButtons(); } } return id; };
+const undoable = can => { const p = S.active; if (!p || !p.id) return null; p.notes.finish(); return S.store[can](p.id) ? markedItem() : null; };   // nothing to undo: hidden marks stay hidden
+function undo() { const id = undoable('canUndo'); if (id && S.store.undoLast(id)) { repaint(id); renderButtons(); } }
+function redo() { const id = undoable('canRedo'); if (id && S.store.redoLast(id)) { repaint(id); renderButtons(); } }
+function clearInk() { const id = markedItem(); if (id && S.store.clear(id)) { repaint(id); renderButtons(); } }   // one undo step restores it all
 
 function startCompare() {
   if (S.photos.length < 2) return toast('Compare needs at least 2 photos.');
@@ -850,16 +960,45 @@ async function saveZip() {
   finally { S.zipping = false; }
 }
 
+/* Save asks: a lesson (opens again in Cast) or pictures (ZIP). → true when something was saved */
+const notSaved = () => !!S.host && !S.second && S.photos.length > 0 && S.store.unsaved && (!!S.store.lesson || S.store.hasNotes());   // quiet in an ordinary snap-and-show session
+async function saveLesson(name) {
+  const store = S.store, ver = store.ver;
+  if (S.zipping) return false; S.zipping = true;
+  try {
+    toast('Saving lesson…', 0);
+    download(await buildLesson(name, S.photos.slice(), S.host, store, (d, n) => toast(`Saving lesson… ${d} / ${n}`, 0)));
+    store.savedAs(name, ver); toast('Lesson saved to your downloads.'); if (S.host) renderButtons(); return true;
+  } catch { toast('Couldn’t save the lesson. Try again.'); return false; }
+  finally { S.zipping = false; }
+}
+function openSave() {
+  if (S.second) { toast('Save on the main screen: it has everything.'); return Promise.resolve(false); }
+  if (!S.photos.length) { toast('Nothing to save yet.'); return Promise.resolve(false); }
+  if (S.active) S.active.notes.finish();
+  const d = $('saveDlg'), inp = $('saveName'), btns = [$('saveGo'), $('savePics')];
+  if (d.open || adding) { if (adding) toast('Wait until everything is added, then save.'); return Promise.resolve(false); }
+  inp.value = S.store.lesson || ''; inp.placeholder = `Lesson ${new Date().toLocaleDateString('en-CA')}`;
+  return new Promise(res => {
+    let ok = false;
+    const run = async fn => { for (const b of btns) b.disabled = true; ok = await fn(); for (const b of btns) b.disabled = false; if (ok && d.open) d.close(); };
+    $('saveForm').onsubmit = e => { e.preventDefault(); if (!btns[0].disabled) run(() => saveLesson(cleanName(inp.value) || inp.placeholder)); };
+    $('savePics').onclick = () => run(saveZip); $('saveNo').onclick = () => d.close();
+    d.onclose = () => res(ok);
+    d.showModal(); if (!TOUCH) inp.select(); else $('saveGo').focus();
+  });
+}
+
 function openEnd() {
   S.panel = null; renderPanels();
   const d = $('endDlg'), sv = $('endSave');
-  sv.hidden = !S.photos.length; sv.disabled = false; sv.textContent = 'Save ZIP first';
-  d.showModal(); (S.photos.length ? sv : $('endCancel')).focus();
+  sv.hidden = !S.photos.length || S.second; sv.disabled = false; sv.textContent = 'Save first…'; $('endWarn').hidden = !notSaved() && !(S.second && S.photos.length);
+  $('endWarn').textContent = S.second ? 'To keep the slides, save them on the main screen first.' : 'Your latest changes are not saved.';
+  d.showModal(); (!sv.hidden ? sv : $('endCancel')).focus();
 }
 $('endSave').onclick = async () => {
-  const b = $('endSave'); b.disabled = true; b.textContent = 'Saving…';
-  const ok = await saveZip();
-  b.textContent = ok ? 'Saved ✓' : 'Save ZIP first'; b.disabled = ok;
+  const b = $('endSave'), ok = await openSave();
+  b.textContent = ok ? 'Saved ✓' : 'Save first…'; b.disabled = ok; $('endWarn').hidden = !notSaved();
   if (ok) $('endGo').focus();
 };
 $('endCancel').onclick = () => $('endDlg').close();
@@ -870,9 +1009,10 @@ $('endGo').onclick = async () => {
   finally { b.disabled = false; }
 };
 
+const penOnly = its => S.dev && its.some(x => x && !x.board) && (toast('Photos can only be deleted on the main screen.'), true);
 async function deleteCurrent() {
   const p = S.active, id = p && p.id; if (!id) return;
-  const it = itemOf(id);
+  const it = itemOf(id); if (penOnly([it])) return;
   if (it && it.board) {
     if (!await ask('Delete this board?', 'Its drawing is lost.', 'Delete')) return;
     removePhoto(id); renderAll(); return;
@@ -915,7 +1055,7 @@ function newBoard() {
   const maxSeq = S.photos.reduce((m, p) => Math.max(m, p.seq || 0), 0);
   const b = {id:newBoardId(), bg:defaultBg(S.host.sid), at:Date.now(), seq:maxSeq + 1, board:true};
   S.photos.splice(S.idx + 1, 0, b); saveOrder();   // right after the current item
-  saveBoards(S.host.sid, S.photos.filter(x => x.board));
+  saveBoards(S.host.sid, S.photos.filter(x => x.board)); S.sync.reordered();
   S.add = false; S.addDismissed = true; S.blank = false;   // a board needs no phone: uncover it
   showIdx(S.photos.indexOf(b));
   setPen(true);
@@ -928,13 +1068,14 @@ function setBoardBg(id) {
     S.store.remap(it.id, from, to);
     const k = from.indexOf(S.penColor); if (k >= 0) { S.penColor = to[k]; savePen(); }
   }
-  it.bg = id; S.bgOpen = false; rememberBg(S.host.sid, id); saveBoards(S.host.sid, S.photos.filter(x => x.board));
+  it.bg = id; S.store.touch(); S.sync.flush(); S.bgOpen = false; rememberBg(S.host.sid, id); saveBoards(S.host.sid, S.photos.filter(x => x.board));
   for (const p of S.panes) if (p.wanted === it.id) setPane(p, it.id);
   renderAll();
 }
 
 /* ---------- pen bar: dock edge + collapse ---------- */
-const dockOf = () => simple() ? 'left' : S.dock, collOf = () => !simple() && S.collapsed;   // Simple: fixed left, never collapsed
+const phoneMQ = matchMedia('(max-width:600px)'); phoneMQ.addEventListener('change', () => { if (S.host) renderAll(); });   // held upright
+const dockOf = () => phoneMQ.matches ? (!simple() && S.dock === 'bottom' ? 'bottom' : 'top') : simple() ? 'left' : S.dock, collOf = () => !simple() && S.collapsed;   // Simple: fixed left, never collapsed
 function renderPenbar() {
   const bar = $('penbar'), id = S.active && S.active.id;
   bar.dataset.dock = dockOf(); bar.classList.toggle('collapsed', collOf());
@@ -943,7 +1084,7 @@ function renderPenbar() {
   const pc = $('penCollapse');
   pc.setAttribute('aria-label', collOf() ? 'Expand pen bar' : 'Collapse pen bar'); pc.setAttribute('aria-expanded', !collOf());
   pc.title = collOf() ? 'Expand' : 'Collapse';
-  const src = (SHAPE_TOOLS.includes(S.tool.mode) ? document.querySelector(`#shapeMenu [data-shape=${S.tool.mode}]`) : $({hand:'toolHand', pen:'toolPen', hl:'toolHl', laser:'toolLaser'}[S.tool.mode])).querySelector('svg');
+  const src = (SHAPES.includes(S.tool.mode) ? document.querySelector(`#shapeMenu [data-shape=${S.tool.mode}]`) : $({hand:'toolHand', pen:'toolPen', hl:'toolHl', laser:'toolLaser', text:'toolText'}[S.tool.mode])).querySelector('svg');
   const slot = pc.querySelector('.pc-tool'); if (slot.dataset.mode !== S.tool.mode) { slot.dataset.mode = S.tool.mode; slot.textContent = ''; slot.append(src.cloneNode(true)); }
   const dot = pc.querySelector('.pc-dot'); dot.hidden = !inkOn(); dot.style.background = S.tool.color;
   $('dockBtn').setAttribute('aria-expanded', S.dockOpen); $('dockMenu').hidden = !S.dockOpen || !S.pen || collOf();
@@ -1001,7 +1142,7 @@ function openGrid() {
 function closeGrid() { S.grid = false; S.sel.clear(); S.selMode = false; renderAll(); }
 function toggleGrid() { S.grid ? closeGrid() : openGrid(); }
 async function deleteItems(ids) {
-  ids = ids.filter(id => itemOf(id)); if (!ids.length) return;
+  ids = ids.filter(id => itemOf(id)); if (!ids.length || penOnly(ids.map(itemOf))) return;
   const one = ids.length === 1, it = itemOf(ids[0]);
   const title = one ? (it.board ? 'Delete this board?' : 'Delete this photo?') : `Delete ${ids.length} items?`;
   if (!await ask(title, 'Photos are removed from the session for everyone. Drawings on them are lost.', 'Delete')) return;
@@ -1041,7 +1182,6 @@ function setGuide(open) {
 }
 const toggleGuide = () => setGuide($('guide').hidden);
 $('guideBtn').onclick = toggleGuide;
-$('guideMenu').onclick = () => { S.panel = null; renderAll(); setGuide(true); };
 $('guideClose').onclick = () => setGuide(false);
 function initGuide() {   // never opens by itself: only reopens if the teacher left it open
   let v = null; try { v = localStorage.getItem(LS_GUIDE); } catch {}
@@ -1054,7 +1194,7 @@ S.stripOff = (() => { try { return localStorage.getItem(LS_STRIP) === 'hidden'; 
 $('stripToggle').onclick = () => { S.stripOff = !S.stripOff; lsSet(LS_STRIP, S.stripOff ? 'hidden' : 'shown'); renderButtons(); };
 function measureBars() {
   const app = $('app'), th = $('top').offsetHeight, bh = $('bottom').offsetHeight;
-  app.style.setProperty('--top-h', th + 'px'); app.style.setProperty('--bot-h', bh + 'px');
+  app.style.setProperty('--top-h', th + 'px'); app.style.setProperty('--bot-h', bh + 'px'); document.documentElement.style.setProperty('--bot-h', bh + 'px');   // the toast is outside #app
   fitPenbar();
 }
 new ResizeObserver(measureBars).observe($('top'));
@@ -1091,9 +1231,16 @@ $('mImage').onclick = fromMore(() => $('imgInput').click());
 $('mDevices').onclick = () => setPanel('drawer');
 $('mGrid').onclick = fromMore(openGrid);
 $('mCompare').onclick = fromMore(startCompare);
-$('mZip').onclick = fromMore(saveZip);
+$('mZip').onclick = fromMore(openSave);
+$('mLesson').onclick = fromMore(() => $('lessonInput').click());
+$('lessonInput').onchange = e => { addImages(e.target.files); e.target.value = ''; };
+$('showBtn').onclick = showOnMain;
+$('penChip').onclick = aboutPen;
+$('mMain').onclick = fromMore(claimMain);
+$('modeUpload').onclick = () => { if (S.active) S.active.notes.finish(); if (adding) toast('Wait until everything is added.'); else location.href = '/c'; };
+$('saveChip').onclick = () => openSave();
 $('mGuide').onclick = fromMore(() => setGuide(true));
-$('mWatch').onclick = $('watchBtn').onclick = fromMore(openWatch);
+$('mWatch').onclick = fromMore(openWatch);
 $('mSettings').onclick = () => setPanel('menu');
 $('mEnd').onclick = fromMore(openEnd);
 
@@ -1106,7 +1253,7 @@ function setWatchState(w) {
 function renderWatch() {
   const w = S.watch, mine = driving();
   $('watchChip').hidden = !w.on; $('watchN').textContent = `${w.n || 0} watching`;
-  $('mWatch').textContent = $('watchBtn').textContent = w.on ? 'Class is watching…' : 'Let class watch…';
+  $('mWatch').textContent = w.on ? 'Class is watching…' : 'Let class watch…';
   if (!w.on) { $('watchQr').textContent = ''; $('watchQr').dataset.k = ''; if ($('watchDlg').open) $('watchDlg').close(); return; }
   if ($('watchQr').dataset.k !== w.key) { $('watchQr').dataset.k = w.key; $('watchQr').textContent = ''; $('watchQr').append(qrSvg(watchUrl(S.host.sid, w.key), 'QR code to watch this screen')); }
   $('watchCode').textContent = fmtCode(w.code); $('watchCode').setAttribute('aria-label', `Watch code ${w.code.split('').join(' ')}`);
@@ -1260,7 +1407,7 @@ async function addPdf(file, from = null) {
         return 'failed';
       }
       if (S.host !== host) break;
-      if (photo) { if (!done) uncover(); onMsg({t:'photo', photo}); }
+      if (photo) { if (!done) uncover(); onMsg({t:'photo', photo, mine:true}); }
       pdfHold = true; done++;
     }
     if (S.host !== host) return null;
@@ -1268,6 +1415,52 @@ async function addPdf(file, from = null) {
     toast(cut ? `Stopped. ${plural(done, 'page')} added.` : `Added ${plural(done, 'page')} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     return cut ? 'cancelled' : 'done';
   } finally { pdfHold = false; $('pdfBar').hidden = true; pdf.close(); }
+}
+/* A lesson file: its pages go after what is already here, marks and hidden states included */
+async function openLesson(file) {
+  const host = S.host, store = S.store, empty = !S.photos.length, name = short(file.name);
+  const say = async msg => { toast(msg, 5000); await pause(1200); };
+  if (S.second) return say('Open lessons on the main screen.');
+  toast(`Opening ${name}…`, 0);
+  let l;
+  try { l = await readLesson(file); }
+  catch (e) { return say({'not-lesson':`${name} is not a Cast lesson`, newer:`${name} was made with a newer Cast. Reload this page and try again.`}[e.message] || `${name} is damaged and can’t be opened`); }
+  const need = l.items.filter(i => i.blob).length, room = roomLeft();
+  if (need > room) return say(`This lesson has ${plural(need, 'photo')}, but there is room for ${Math.max(0, room)}. Nothing was added.`);
+  $('toast').hidden = true; pdfStop = false; $('pdfBar').hidden = false; pdfHold = true;
+  let done = 0, bad = 0, failed = false;
+  try {
+    for (const it of l.items) {
+      if (pdfStop || S.host !== host) break;
+      $('pdfBarText').textContent = `Opening lesson… ${done + bad + 1} of ${l.items.length}`;
+      let id;
+      if (it.bg) {
+        id = newBoardId(); store.put(id, it);
+        S.photos.push({id, bg:it.bg, at:Date.now(), seq:S.photos.reduce((m, p) => Math.max(m, p.seq || 0), 0) + 1, board:true});
+        saveOrder(); saveBoards(host.sid, S.photos.filter(x => x.board)); S.sync.reordered();
+      } else {
+        let size; try { size = await measure(it.blob); } catch { bad++; continue; }
+        const j = {blob:it.blob, ...size, cid:uuid(), quiet:true}; let photo;
+        try {
+          for (let tries = 0; ; tries++) {
+            try { photo = await hostUpload(j); break; }
+            catch (e) { if (S.host !== host || tries >= 2 || (e instanceof HttpError && e.status < 500)) throw e; await pause(1500); }
+          }
+        } catch { failed = true; break; }
+        if (S.host !== host) return;
+        id = photo.id; store.put(id, it); onMsg({t:'photo', photo, mine:true}); repaint(id);
+        for (const p of S.panes) if (p.id === id && p.r !== store.rotation(id)) p.setRotation(store.rotation(id));   // already on screen: the echo was faster
+      }
+      if (!done++) { uncover(); if (S.mode === 'single' && !marking() && !S.blank && !S.grid) showIdx(S.photos.findIndex(p => p.id === id)); }
+      renderAll();
+    }
+    if (S.host !== host) return;
+    const all = done === l.items.length;
+    if (all && empty && S.photos.length === done) store.savedAs(l.name || cleanName(file.name.replace(/\.[^.]+$/, '')), store.ver);   // just what the file holds
+    else if (empty && l.name) store.savedAs(l.name, -1);
+    renderButtons();
+    toast(failed ? `Stopped after ${plural(done, 'slide')}: check the connection` : pdfStop ? `Stopped. ${plural(done, 'slide')} added.` : `Opened ${plural(done, 'slide')}` + (bad ? `. ${bad} could not be read.` : ''), failed || bad ? 5000 : undefined);
+  } finally { pdfHold = false; $('pdfBar').hidden = true; }
 }
 /* An iPad or phone is turning a PDF into pictures: say once per session that complex ones may not work here */
 let tipDone = '';
@@ -1290,6 +1483,7 @@ async function addImages(files) {
       const f = addQueue.shift();
       if (f.phone) { await addPhonePdf(f.phone); continue; }
       if (isPdfFile(f)) { await addPdf(f); continue; }
+      if (isLessonFile(f)) { await openLesson(f); continue; }
       const total = done + addQueue.length + 1;
       if (total > 1) toast(`Adding ${total} images… ${done + 1} / ${total}`, 0);
       if (!isImageFile(f)) { toast(`Can’t open ${short(f.name)}`); await new Promise(ok => setTimeout(ok, 1200)); continue; }
@@ -1297,7 +1491,7 @@ async function addImages(files) {
       j.cid = uuid();
       try {
         const photo = await hostUpload(j);
-        if (photo && S.host) { uncover(); onMsg({t:'photo', photo}); }   // shows now, like a teacher-phone photo (the WS echo is deduped)
+        if (photo && S.host) { uncover(); onMsg({t:'photo', photo, mine:true}); }   // shows now, like a teacher-phone photo (the WS echo is deduped)
         done++;
       } catch (e) {
         const err = e && e.body && e.body.error;
@@ -1339,8 +1533,6 @@ $('addClose').onclick = toggleAdd;
 for (const b of document.querySelectorAll('[data-act=add]')) b.onclick = toggleAdd;
 $('inboxBtn').onclick = () => setPanel('inbox');
 $('inboxClose').onclick = () => setPanel('inbox');
-$('gearBtn').onclick = () => setPanel('menu');
-$('devicesBtn').onclick = () => setPanel('drawer');
 $('drawerClose').onclick = () => setPanel('drawer');
 $('signoutMenu').onclick = doSignOut;
 $('activityBtn').onclick = () => { openActivity(); S.panel = null; try { renderAll(); } catch (e) { console.warn('renderAll', e); } $('menu').hidden = true; };   // also used on the Start screen (no session)
@@ -1364,7 +1556,6 @@ $('penDone').onclick = () => setPen(false);
 document.addEventListener('pointerdown', e => { if (S.viewOpen && !e.target.closest('#viewPop, #viewBtn')) { S.viewOpen = false; renderButtons(); } });
 $('cmpBtn').onclick = startCompare;
 $('pickCancel').onclick = exitCompare;
-$('zipBtn').onclick = () => { S.panel = null; renderAll(); saveZip(); };
 $('endBtn').onclick = openEnd;
 $('boardBtn').onclick = newBoard;
 $('bgBtn').onclick = () => { S.bgOpen = !S.bgOpen; renderButtons(); };
@@ -1378,6 +1569,9 @@ for (const b of BOARD_BGS) {
 }
 $('toolPen').onclick = () => setTool({mode:'pen'});
 $('toolHl').onclick = () => setTool({mode:'hl'});
+$('toolText').onclick = () => setTool({mode:'text'});
+$('marksBtn').onclick = toggleMarks;
+$('penbar').addEventListener('mousedown', e => { if (S.active && S.active.notes.editing) e.preventDefault(); });   // a colour or Undo must not take the caret away first
 $('toolLaser').onclick = () => setTool({mode:'laser'});
 $('shapesBtn').onclick = () => { S.shapeOpen = !S.shapeOpen; renderButtons(); };
 for (const b of document.querySelectorAll('#shapeMenu [data-shape]')) b.onclick = () => { S.lastShape = b.dataset.shape; setTool({mode:b.dataset.shape}); };
@@ -1386,7 +1580,7 @@ document.addEventListener('pointerdown', e => { if (S.shapeOpen && !e.target.clo
 /* a tool key: opens the pen bar with that tool (photos and boards) */
 function pickTool(mode) {
   if (!S.photos.length || S.grid) return;
-  if (SHAPE_TOOLS.includes(mode)) S.lastShape = mode;
+  if (SHAPES.includes(mode)) S.lastShape = mode;
   if (S.pen) return setTool({mode});
   S.lastInk = mode; setPen(true);
 }
@@ -1413,6 +1607,7 @@ function escape() {   // top-most first: popovers → panels → Guide → full-
   else if (S.grid) closeGrid();
   else if (S.mode !== 'single') exitCompare();
   else if (S.add && addVisible()) toggleAdd();
+  else if (S.active && S.active.notes.sel) S.active.notes.close();
   else if (inkOn()) setTool({mode:'hand'});
   else if (S.pen) setPen(false);
   else if (addVisible() && S.photos.length) toggleAdd();
@@ -1429,7 +1624,7 @@ const KEYS = [
   {keys:['a'], show:'A', what:'Arrow (Shift: 15° steps)', fn:() => pickTool('arrow')},
   {keys:['Shift+r'], show:'Shift+R', what:'Rectangle (Shift while dragging: square)', fn:() => pickTool('rect')},
   {keys:['e'], show:'E', what:'Ellipse (Shift while dragging: circle)', fn:() => pickTool('ellipse')},
-  {keys:['t'], show:'T', what:'Text (Enter places it, Esc cancels)', fn:() => pickTool('text')},
+  {keys:['t'], show:'T', what:'Text note (click outside or Esc finishes)', fn:() => pickTool('text')},
   {keys:['k'], show:'K', what:'Laser pointer (nothing is saved)', fn:() => pickTool('laser')},
   {keys:['Mod+z'], show:'Ctrl/⌘+Z', what:'Undo (also undoes Clear)', fn:() => undo()},
   {keys:['Mod+Shift+z', 'Mod+y'], show:'Ctrl/⌘+Shift+Z Ctrl+Y', what:'Redo', fn:() => redo()},
@@ -1449,8 +1644,8 @@ const KEYS = [
   {keys:['q'], show:'Q', what:'Add device (QR + code)', fn:toggleAdd},
   {keys:['i'], show:'I', what:'Inbox', fn:() => setPanel('inbox')},
   {keys:['d'], show:'D', what:'Devices', fn:() => setPanel('drawer')},
-  {keys:['s'], show:'S', what:'Save ZIP', fn:saveZip},
-  {keys:['Delete', 'Backspace'], show:'Delete', what:'Delete the current item (or the selection in Grid view)', fn:() => S.grid && S.sel.size ? deleteItems([...S.sel]) : deleteCurrent()},
+  {keys:['s'], show:'S', what:'Save: a lesson to open again, or pictures', fn:openSave},
+  {keys:['Delete', 'Backspace'], show:'Delete', what:'Delete the selected note, or the current item (or the selection in Grid view)', fn:() => S.grid && S.sel.size ? deleteItems([...S.sel]) : !S.grid && S.active && S.active.notes.sel ? S.active.notes.remove() : deleteCurrent()},
   {keys:['?'], show:'?', what:'Guide', fn:toggleGuide},
   {keys:['Escape'], show:'Esc', what:'Close / go back', fn:escape},
 ];
@@ -1464,7 +1659,7 @@ document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey) { if (k === 'z') name = e.shiftKey ? 'Mod+Shift+z' : 'Mod+z'; else if (k === 'y') name = 'Mod+y'; else return; if (!S.pen) return; }
   else if (e.altKey) { if (k !== 'ArrowLeft' && k !== 'ArrowRight') return; name = 'Alt+' + k; }
   const fn = KEYMAP.get(name);
-  if (!fn) return;
+  if (!fn || (S.second && ['q', 'i', 'd', 'b', '.', 's', 'c'].includes(name))) return;   // for the main screen
   if (S.grid && (k === 'ArrowLeft' || k === 'ArrowRight') && !e.altKey) {   // in the grid, arrows move the outline
     e.preventDefault(); step(k === 'ArrowLeft' ? -1 : 1);
     const t = S.tiles.get(curId()); if (t) { t.focus({preventScroll:true}); t.scrollIntoView({block:'nearest'}); }
@@ -1479,5 +1674,5 @@ addEventListener('pageshow', e => { if (e.persisted && S.host) checkAlive(); });
 /* #signin=… comes back from the OAuth redirect; the v0.1 #h= host link is gone (just cleared) */
 let bootMsg = '';
 if (location.hash.startsWith('#signin=')) bootMsg = SIGNIN_MSG[location.hash.slice(8)] || '';
-if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+if (location.hash && !PEN_PAGE) history.replaceState(null, '', location.pathname + location.search);
 boot(bootMsg);

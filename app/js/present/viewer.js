@@ -7,7 +7,8 @@
    - Drag: left button pans with the Hand tool; middle button pans with any tool; Space held = temporary Hand.
    - Touch: one finger pans (Hand) or draws (pen); two fingers pinch-zoom and pan with any tool.
    - Double-click / double-tap (Hand): 2× at the point, or back to Fit when zoomed. */
-import {drawInk, HL_PX, SIZES, SHAPES, inkId, TEXT_FONT} from './ink.js';
+import {drawInk, HL_PX, SIZES, SHAPES, inkId} from './ink.js';
+import {NoteEditor} from './noteedit.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const input = {space:false};   // set by main.js while the Space bar is held
@@ -32,12 +33,13 @@ export class Viewer {
     el.addEventListener('pointermove', e => this.move(e));
     for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, e => this.up(e, t === 'pointercancel'));
     el.addEventListener('wheel', e => this.wheel(e), {passive:false});
-    el.addEventListener('dblclick', e => { if (!this.handMode() || !this.id || e.target.closest('.minimap')) return; this.toggleZoomAt(e.clientX, e.clientY); });
+    el.addEventListener('dblclick', e => { if (!this.handMode() || !this.id || e.target.closest('.minimap') || (this.notes && Date.now() - this.notes.at < 600)) return; this.toggleZoomAt(e.clientX, e.clientY); });
     el.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
     // Safari trackpad pinch
     el.addEventListener('gesturestart', e => { e.preventDefault(); this.gz = this.z; });
     el.addEventListener('gesturechange', e => { e.preventDefault(); if (this.gz && this.iw) this.zoomAt(e.clientX, e.clientY, this.gz * e.scale, false, true); });
     el.addEventListener('gestureend', e => { e.preventDefault(); this.gz = 0; this.spring(); });
+    this.notes = this.store.replace ? new NoteEditor(this) : null;   // class viewers only look
     this.ro = new ResizeObserver(() => this.layout()); this.ro.observe(el);
   }
 
@@ -45,7 +47,7 @@ export class Viewer {
   async show(id, url) {
     const tk = ++this.token;
     if (id !== this.id) {
-      if (this.textEl) this.commitText();
+      if (this.notes) this.notes.close();
       this.id = id; this.r = this.store.rotation(id);
       const v = this.views && this.views.get(id);   // restore the item's last view, else Fit
       Object.assign(this, v && v.r === this.r ? {z:v.z, tx:v.tx, ty:v.ty} : {z:1, tx:0, ty:0});
@@ -59,19 +61,20 @@ export class Viewer {
     this.message(''); this.layout(); this.paint(); this.refreshMini(true);
     this.onShown && this.onShown(id, this);
   }
-  clear() { this.token++; this.id = null; this.img.removeAttribute('src'); this.iw = 0; this.message(''); this.layout(); }
+  clear() { if (this.notes) this.notes.close(); this.token++; this.id = null; this.img.removeAttribute('src'); this.iw = 0; this.message(''); this.layout(); }
   message(t) { this.msg.textContent = t; this.msg.hidden = !t; }
-  setRotation(r) { this.r = r; this.tx = this.ty = 0; this.z = 1; this.layout(true); this.refreshMini(true); }
+  setRotation(r) { if (this.notes) this.notes.finish(); this.r = r; this.tx = this.ty = 0; this.z = 1; this.layout(true); this.refreshMini(true); }
   reset(anim) { this.z = 1; this.tx = this.ty = 0; this.apply(anim); this.resInk(); }
   setDark(d) { d = !!d; if (d === this.dark) return; this.dark = d; this.hlc.classList.toggle('mult', !d); this.paint(); }
   setTool(tool) {
-    if (this.textEl && (!tool || tool.mode !== 'text')) this.commitText();
-    this.tool = tool; this.el.classList.toggle('drawing', !!tool);
+    if (this.notes && (!tool || tool.mode !== 'text')) this.notes.close();
+    this.tool = tool; this.el.classList.toggle('drawing', !!tool); this.el.classList.toggle('texting', this.textMode()); this.el.classList.remove('over-note', 'over-dot');
     const laser = !!(tool && tool.mode === 'laser'); this.el.classList.toggle('laser-on', laser);
     if (!laser) { this.laserLive = false; this.trail = []; this.laserKick(); }
   }
+  textMode() { return !!this.tool && this.tool.mode === 'text'; }
   handMode() { return !this.tool || input.space; }
-  destroy() { if (this.textEl) this.commitText(); cancelAnimationFrame(this.lzRaf); this.ro.disconnect(); clearTimeout(this.resT); clearTimeout(this.tapT); this.el.remove(); }
+  destroy() { if (this.notes) this.notes.destroy(); cancelAnimationFrame(this.lzRaf); this.ro.disconnect(); clearTimeout(this.resT); clearTimeout(this.tapT); this.el.remove(); }
 
   /* --- geometry --- */
   layout(anim) {
@@ -97,7 +100,7 @@ export class Viewer {
     this.frame.style.transform = `translate(${this.tx}px,${this.ty}px) rotate(${this.r}deg) scale(${this.z})`;
     this.el.classList.toggle('zoomed', this.z > 1.01);
     if (this.views && this.id) this.views.set(this.id, {z:this.z, tx:this.tx, ty:this.ty, r:this.r});
-    this.renderMini();
+    this.renderMini(); if (this.notes) this.notes.render();
     this.onView && this.onView(this);
   }
   /* visible region in the rotated item's box, 0..1 ({x0,y0,x1,y1}); full = nothing hidden */
@@ -178,9 +181,11 @@ export class Viewer {
   paint() {
     const c = this.canvas; this.ctx.clearRect(0, 0, c.width, c.height); this.hctx.clearRect(0, 0, c.width, c.height);
     if (!this.id) return;
-    const st = this.store.get(this.id);
+    const n = this.notes, all = this.store.shown(this.id), st = n && n.editing ? all.filter(m => m.id !== n.sel) : all;   // the note being typed is a text field
+    this.frame.classList.toggle('marks-off', !!this.store.peek && this.store.hidden(this.id));   // pen screen: hidden from the class, faint here
     drawInk(this.hctx, st, c.width, c.height, {only:'hl', dark:this.dark});
-    drawInk(this.ctx, st, c.width, c.height, {only:'pen', dark:this.dark});
+    drawInk(this.ctx, st, c.width, c.height, {only:'pen', dark:this.dark, peek:this.store.peek});
+    if (n) n.render();
   }
 
   /* --- minimap (picture-in-picture) + zoom chip --- */
@@ -221,7 +226,7 @@ export class Viewer {
 
   /* --- pointer input --- */
   down(e) {
-    if (!this.id || !this.iw || e.target.closest('.minimap, .ink-text')) return;
+    if (!this.id || !this.iw || e.target.closest('.minimap, .ink-text, .note-bar, .note-handle')) return;
     const mouse = e.pointerType === 'mouse';
     if (mouse && e.button !== 0 && e.button !== 1) return;
     this.onFocus && this.onFocus(this);
@@ -231,7 +236,8 @@ export class Viewer {
     if (!panOnly && e.pointerType === 'pen') { this.penSeen = true; this.cancelStroke(); return this.startStroke(e); }
     this.ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY, t:e.pointerType});
     if (this.cur && this.curType === 'touch' && this.ptrs.size > 1) this.cancelStroke();   // second finger: pinch instead
-    if (!panOnly && !this.cur && this.ptrs.size === 1 && (e.pointerType !== 'touch' || !this.penSeen)) return this.startStroke(e);
+    if (this.notes && this.notes.g && this.ptrs.size > 1) this.notes.cancel();
+    if (!panOnly && !this.cur && this.ptrs.size === 1 && (e.pointerType !== 'touch' || !this.penSeen || this.textMode())) return this.startStroke(e);
     this.gesture();
     this.tap = this.ptrs.size === 1 && this.handMode() ? {x:e.clientX, y:e.clientY, at:Date.now()} : null;
     this.el.classList.add('panning');
@@ -243,7 +249,9 @@ export class Viewer {
     this.g = {c, d:p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) || 1 : 0, tx:this.tx, ty:this.ty, z:this.z, n:p.length};
   }
   move(e) {
+    if (this.notes && this.notes.g && e.pointerId === this.notes.g.pid) { const q = this.ptrs.get(e.pointerId); if (q) { q.x = e.clientX; q.y = e.clientY; } return this.notes.move(e); }
     if (this.cur && e.pointerId === this.curId && this.cur.laser) return this.laserAdd(e);
+    if (this.notes && e.pointerType === 'mouse' && !e.buttons && this.textMode()) this.notes.hover(e);
     if (!this.cur && this.tool && this.tool.mode === 'laser' && e.pointerType === 'mouse' && !e.buttons && !input.space) return this.laserAdd(e);
     if (this.cur && e.pointerId === this.curId && SHAPES.includes(this.cur.t)) {
       this.cur.p[1] = this.snapEnd(this.cur.p[0], this.toImage(e.clientX, e.clientY), this.cur.t, e.shiftKey);
@@ -274,6 +282,7 @@ export class Viewer {
     }
   }
   up(e, cancelled) {
+    if (this.notes && this.notes.g && e.pointerId === this.notes.g.pid) { this.ptrs.delete(e.pointerId); return this.notes.up(e, cancelled); }
     if (this.cur && e.pointerId === this.curId) {
       this.ptrs.delete(e.pointerId);
       if (cancelled && this.curType === 'touch') this.cancelStroke(); else this.endStroke();
@@ -281,6 +290,7 @@ export class Viewer {
     }
     if (!this.ptrs.delete(e.pointerId)) return;
     const t = this.tap; this.tap = null;
+    if (t && !cancelled && Date.now() - t.at < 350 && this.notes) { const n = this.notes.hit(e.clientX, e.clientY); if (n) { this.notes.toggle(n); return this.gesture(); } }   // Hand: a tap closes a note to a dot, or opens it
     if (t && !cancelled && Date.now() - t.at < 350 && e.pointerType !== 'mouse') this.touchTap(e.clientX, e.clientY);
     this.gesture();
   }
@@ -307,10 +317,11 @@ export class Viewer {
     // zoom: stepped for a mouse wheel notch, smooth for trackpad-sized deltas
     this.zoomAt(e.clientX, e.clientY, this.z * (mouse ? Math.pow(1.2, -Math.sign(dy)) : Math.exp(-dy * .005)));
   }
-  /* pen / highlighter / shapes are marks in the item's ink list (see ink.js); text places an input; laser is never saved */
+  /* pen / highlighter / shapes are marks in the item's ink list (see ink.js); text: see noteedit.js; laser is never saved */
   startStroke(e) {
     const m = this.tool.mode;
-    if (m === 'text') { e.preventDefault(); this.ptrs.delete(e.pointerId); return this.textEl ? this.commitText() : this.placeText(e); }
+    if (m !== 'laser' && this.store.hidden(this.id) && !this.store.peek) { this.store.setHidden(this.id, false); this.paint(); this.onInk && this.onInk(this.id); }   // never draw blind
+    if (m === 'text') return this.notes.down(e);
     this.curId = e.pointerId; this.curType = e.pointerType;
     if (m === 'laser') { this.cur = {laser:true}; this.laserAdd(e); return; }
     const hl = m === 'hl', px = hl ? HL_PX : (SIZES[this.tool.size] || SIZES.M).pen;
@@ -336,36 +347,6 @@ export class Viewer {
     if (t === 'line' || t === 'arrow') { const st = Math.PI / 12, ang = Math.round(Math.atan2(dy, dx) / st) * st, l = Math.hypot(dx, dy); dx = l * Math.cos(ang); dy = l * Math.sin(ang); }
     else { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = (dx < 0 ? -1 : 1) * m; dy = (dy < 0 ? -1 : 1) * m; }
     return [+(a[0] + dx / this.fw).toFixed(4), +(a[1] + dy / this.fh).toFixed(4)];
-  }
-
-  /* --- text: inline input at the click point; Enter or click outside commits, Esc cancels --- */
-  placeText(e) {
-    const b = this.el.getBoundingClientRect(), px = (SIZES[this.tool.size] || SIZES.M).text;
-    const inp = this.textEl = document.createElement('input');
-    inp.type = 'text'; inp.className = 'ink-text'; inp.setAttribute('aria-label', 'Type text, then press Enter'); inp.autocomplete = 'off'; inp.spellcheck = false;
-    Object.assign(inp.style, {left:e.clientX - b.left + 'px', top:e.clientY - b.top + 'px', fontSize:px + 'px', color:this.tool.color, font:TEXT_FONT.replace('{px}', px)});
-    this.textAt = {item:this.id, p:this.toImage(e.clientX, e.clientY), size:+(px / (Math.max(this.fw, this.fh) * this.z)).toFixed(5), c:this.tool.color, s:this.tool.slot, r:this.r};
-    const grow = () => { inp.style.width = Math.max(2, inp.value.length + 1) + 'ch'; }; grow();
-    inp.addEventListener('input', grow);
-    inp.addEventListener('keydown', ev => {
-      ev.stopPropagation();
-      if (ev.key === 'Enter') { ev.preventDefault(); this.commitText(); }
-      else if (ev.key === 'Escape') { ev.preventDefault(); this.commitText(true); }
-    });
-    inp.addEventListener('blur', () => this.commitText());
-    this.el.append(inp);
-    setTimeout(() => inp.focus({preventScroll:true}), 0);
-  }
-  commitText(cancel) {
-    const inp = this.textEl, at = this.textAt; if (!inp) return;
-    this.textEl = null; this.textAt = null;
-    const text = inp.value.trim(); inp.remove();
-    if (cancel || !text || !at) return;
-    const m = {id:inkId(), item:at.item, t:'text', c:at.c, x:at.p[0], y:at.p[1], text, size:at.size, r:at.r, at:Date.now()};
-    if (at.s != null) m.s = at.s;
-    this.store.snapshot(at.item); this.store.get(at.item).push(m); this.store.save();
-    if (this.id === at.item) { this.paint(); this.refreshMini(true); }
-    this.onInk && this.onInk(at.item);
   }
 
   /* --- laser pointer: screen-space dot + 0.6 s fading trail, nothing saved --- */

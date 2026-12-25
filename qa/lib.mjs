@@ -83,6 +83,7 @@ export async function upload(sid, bytes, { key, dev, cid = uuid(), w = 64, h = 4
   lastUp.set(sid, Date.now());
   const headers = { 'content-type': type, 'x-capture-id': cid, 'x-width': String(w), 'x-height': String(h) };
   const r = await req(api(sid, '/photos'), { method: 'POST', key, dev, headers, body: bytes });
+  if (!fast) lastUp.set(sid, Date.now());   // the server counts from arrival, which is late on a busy computer
   r.cid = cid; return r;
 }
 /* Minimal ZIP reader (stored or deflated entries): [{name, data}] in central-directory order. */

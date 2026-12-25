@@ -1,4 +1,4 @@
-/* Save ZIP: original JPEGs + annotated PNGs (ink burned in, rotation applied). Built in the browser with fflate. */
+/* Save ZIP: original JPEGs + annotated PNGs (visible ink burned in, rotation applied; hidden notes and layers stay out). Built in the browser with fflate. */
 import {zipSync} from 'fflate';
 import {drawInk} from './ink.js';
 import {bgImage, bgInfo} from './boards.js';
@@ -25,6 +25,8 @@ export function safeName(n) {
   return s ? '-' + s : '';
 }
 
+const visible = (store, id) => store.shown(id).filter(m => !m.h);
+
 /* photos: Meta[] (reel only) in order in order; host: Host; store: InkStore; onProgress(done, total) */
 export async function buildZip(photos, host, store, onProgress = () => {}) {
   const dir = zipName(), files = {};
@@ -33,11 +35,11 @@ export async function buildZip(photos, host, store, onProgress = () => {}) {
     const n = pad(++i);
     if (m.board) {   // 1920×1080 background + ink
       const {blob} = await bgImage(m.bg);
-      files[`${dir}/${n}-board.png`] = [await annotated(blob, store.get(m.id), store.rotation(m.id), bgInfo(m.bg).dark), {level:0}];
+      files[`${dir}/${n}-board.png`] = [await annotated(blob, visible(store, m.id), store.rotation(m.id), bgInfo(m.bg).dark), {level:0}];
     } else {
       const {blob} = await host.photo(m.id), base = `${dir}/${n}-photo${safeName(m.name)}`;
       files[`${base}.jpg`] = [new Uint8Array(await blob.arrayBuffer()), {level:0}];
-      if (store.has(m.id)) files[`${base}-annotated.png`] = [await annotated(blob, store.get(m.id), store.rotation(m.id), false), {level:0}];
+      if (visible(store, m.id).length) files[`${base}-annotated.png`] = [await annotated(blob, visible(store, m.id), store.rotation(m.id), false), {level:0}];
     }
     onProgress(i, photos.length);
   }

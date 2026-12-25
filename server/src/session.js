@@ -26,6 +26,7 @@ const MAX_INK_MSG = 900e3;
 const SESSION_TTL_FALLBACK = 4 * 3600e3;
 const CAPTURE_RE = /^[A-Za-z0-9-]{8,64}$/;
 const BOARD_RE = /^b[0-9a-z]{8}$/, BG_RE = /^[a-z]{1,12}$/, SCREEN_RE = /^[A-Za-z0-9-]{8,40}$/;
+const MAIN_GRACE_MS = 15e3;           // v1.14: a main screen that lost its connection keeps its place this long
 const ROLES = ['student', 'teacher', 'denied'];
 
 const ended = () => json({ error: 'ended' }, 404);
@@ -41,6 +42,7 @@ export class Session extends DurableObject {
     this.sql = ctx.storage.sql;
     this.meta = undefined;       // cached meta row; null = not initialised / wiped
     this.watch = undefined;      // v1.7 class viewing: null = off, else {code, key, by, cur:[photo ids on screen]}
+    this.main = undefined;       // v1.14 main screen: null = none yet, else {by, gone, clean}; the other screens of the teacher are pen screens
     this.watchQ = Promise.resolve();
     this.lastUpload = 0;
     this.lastJoin = 0;
@@ -63,13 +65,18 @@ export class Session extends DurableObject {
     const m = this.loadMeta();
     if (!m) return null;
     if (Date.now() >= m.expiresAt || !m.ownerKey) { await this.wipe(m.ownerKey ? 'expiry' : 'wipe'); return null; }
-    await this.loadWatch();
+    await this.loadWatch(); await this.loadMain();
     return m;
   }
 
   async loadWatch() {
     if (this.watch === undefined) { const w = (await this.ctx.storage.get('watch')) || null; if (this.watch === undefined) this.watch = w; }
     return this.watch;
+  }
+
+  async loadMain() {
+    if (this.main === undefined) { const v = (await this.ctx.storage.get('main')) || null; if (this.main === undefined) this.main = v; }
+    return this.main;
   }
 
   async isLive() { return !!(await this.live()); }
@@ -96,7 +103,7 @@ export class Session extends DurableObject {
     const w = await this.loadWatch();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    this.meta = null; this.watch = null; this.pdfOk = false;
+    this.meta = null; this.watch = null; this.main = null; this.pdfOk = false;
     if (m && m.ownerKey) {
       try { await this.env.OWNER.get(this.env.OWNER.idFromName(m.ownerKey)).clearActive(m.sid); } catch (e) { console.error('owner clear', e); }
       try { await this.env.CODES.get(this.env.CODES.idFromName('codes')).release(m.code, m.sid); } catch (e) { console.error('code release', e); }
@@ -162,11 +169,29 @@ export class Session extends DurableObject {
   photoList() { return this.sql.exec(`SELECT ${PHOTO_COLS} FROM photos ORDER BY state = 'inbox', seq, at`).toArray().map(toMeta); }
   attached(ws) { try { return ws.deserializeAttachment() || {}; } catch { return {}; } }
   sockets(role) { return this.ctx.getWebSockets().filter(ws => { const a = this.attached(ws); return a.authed && a.role === role; }); }
-  deviceSockets(id) { return this.ctx.getWebSockets().filter(ws => { const a = this.attached(ws); return a.authed && a.role === 'device' && a.id === id; }); }
+  deviceSockets(id) { return this.ctx.getWebSockets().filter(ws => { const a = this.attached(ws); return a.authed && (a.role === 'device' || a.role === 'pen') && a.id === id; }); }
   sendTo(list, msg) { const s = JSON.stringify(msg); for (const ws of list) { try { ws.send(s); } catch {} } }
   send(role, msg) { this.sendTo(this.sockets(role), msg); }
+  /* v1.14: every screen that shows the reel = host screens + pen screens (the teacher's own approved devices) */
+  screens() { return [...this.sockets('host'), ...this.sockets('pen')]; }
+  sendScreens(msg) { this.sendTo(this.screens(), msg); }
+  closePens(id, code, why) { for (const ws of this.sockets('pen')) if (this.attached(ws).id === id) { try { ws.close(code, why); } catch {} } }
   sendDevice(id, msg) { if (id && id !== 'host') this.sendTo(this.deviceSockets(id), msg); }
-  hostState(m) { return { t: 'state', v: VERSION, expiresAt: m.expiresAt, code: m.code, joinOpen: m.joinOpen, devices: this.deviceList(), photos: this.photoList(), watch: this.watchState(), pdfs: this.pdfList() }; }
+  hostState(m) { return { t: 'state', v: VERSION, expiresAt: m.expiresAt, code: m.code, joinOpen: m.joinOpen, devices: this.deviceList(), photos: this.photoList(), watch: this.watchState(), pdfs: this.pdfList(), main: this.mainState() }; }
+  /* what the teacher's own device may know: the reel and the teacher's devices; no code, students, Inbox or class viewing */
+  penState(m) { return { t: 'state', v: VERSION, expiresAt: m.expiresAt, photos: this.photoList().filter(p => p.state === 'reel'), devices: this.deviceList().filter(d => d.role === 'teacher'), main: this.mainState() }; }
+
+  /* ---- v1.14 main screen / pen screens. Marks, notes and boards pass between them ('sync'); nothing of that is stored or read here ---- */
+  mainOn(except) { const by = this.main && this.main.by; return !!by && this.sockets('host').some(ws => ws !== except && this.attached(ws).by === by); }
+  mainState(except) { return this.main ? { by: this.main.by, on: this.mainOn(except) } : null; }
+  async setMain(v) { this.main = v; await this.ctx.storage.put('main', v); }
+  /* A screen says hello: the first one is the main screen and stays it. Another one takes over by itself only when it was just opened
+     and the main screen was closed (or has been gone for a while); a pen screen that reconnects never does. */
+  async pickMain(by, want) {
+    const M = this.main;
+    if (M && M.by === by) { if (M.gone) await this.setMain({ by }); return; }
+    if (!M || (want !== 'pen' && !this.mainOn() && (M.clean || Date.now() - (M.gone || 0) > MAIN_GRACE_MS))) await this.setMain({ by });
+  }
 
   /* v1.10 PDF from the teacher's phone: the phone sends the file in parts, a host screen claims it, converts it, uploads the pages
      as photos and ends the job. The bytes are deleted as soon as the job ends; the row stays so the phone can ask how it went.
@@ -325,6 +350,7 @@ export class Session extends DurableObject {
     // Everything below is host only.
     const host = await this.hostReq(m, req);
     if (rest === '/') {
+      if (!host && meth === 'GET') { const d = await this.deviceReq(req); if (d && d.role === 'teacher') return json(this.penState(m)); }
       if (!host) return json({ error: 'forbidden' }, 403);
       if (meth === 'GET') return json({ sid: m.sid, expiresAt: m.expiresAt, code: m.code, joinOpen: m.joinOpen, devices: this.deviceList(), photos: this.photoList(), watch: this.watchState() });
       if (meth === 'DELETE') { await this.wipe('end'); return noContent(); }
@@ -355,6 +381,7 @@ export class Session extends DurableObject {
       if (!host) {
         if (meth === 'DELETE' && (req.headers.get('Authorization') || '').startsWith('Device ')) return this.unsend(req, pm[1]);
         if (meth === 'GET' && (req.headers.get('Authorization') || '').startsWith('Watch ')) return this.viewerPhoto(req, pm[1]);
+        if (meth === 'GET') { const d = await this.deviceReq(req), p = d && d.role === 'teacher' && this.photo(pm[1]); if (p && p.state === 'reel') return this.photoAction(m, req, pm[1]); }
         return json({ error: 'forbidden' }, 403);
       }
       return this.photoAction(m, req, pm[1]);
@@ -391,7 +418,7 @@ export class Session extends DurableObject {
     if (!d || !p || p.from !== d.id) return json({ error: 'forbidden' }, 403);
     if (Date.now() - p.at > UNSEND_MS) return json({ error: 'too-late' }, 403);
     this.sql.exec('DELETE FROM photos WHERE id = ?', id);
-    this.send('host', { t: 'deleted', id });
+    this.sendScreens({ t: 'deleted', id });
     this.sendDevice(d.id, { t: 'photo-state', id, state: 'unsent' });
     return noContent();
   }
@@ -433,6 +460,7 @@ export class Session extends DurableObject {
     if (!b || !ROLES.includes(b.role)) return json({ error: 'bad request' }, 400);
     this.sql.exec('UPDATE devices SET role = ? WHERE id = ?', b.role, id);
     this.sendDevice(id, { t: 'status', status: b.role });
+    if (b.role !== 'teacher') this.closePens(id, 4003, 'role');
     let trusted = false;
     if (b.role === 'teacher' && b.remember) {
       try {
@@ -457,7 +485,7 @@ export class Session extends DurableObject {
     }
     if (req.method === 'DELETE') {
       this.sql.exec('DELETE FROM photos WHERE id = ?', id);
-      this.send('host', { t: 'deleted', id });
+      this.sendScreens({ t: 'deleted', id });
       this.sendDevice(p.from, { t: 'photo-state', id, state: 'discarded' });
       return noContent();
     }
@@ -473,7 +501,7 @@ export class Session extends DurableObject {
         m.seq = seq; p.state = 'reel'; p.seq = seq;
         this.sendDevice(p.from, { t: 'photo-state', id, state: 'reel' });
       }
-      this.send('host', b.action === 'show' ? { t: 'photo', photo: p, show: true } : { t: 'photo', photo: p });
+      this.sendScreens(b.action === 'show' ? { t: 'photo', photo: p, show: true } : { t: 'photo', photo: p });
       return json({ photo: p });
     }
     return json({ error: 'method' }, 405);
@@ -540,7 +568,7 @@ export class Session extends DurableObject {
     });
     if (!student) m.seq = seq;
     const quiet = !student && req.headers.get('X-Quiet') === '1';   // v1.9: later pages of a PDF must not take over the screen
-    this.send('host', student ? { t: 'inbox', photo } : { t: 'photo', photo, ...(quiet ? { quiet } : {}), ...(role === 'host' ? { cid: captureId } : {}) });   // cid: the screen that uploaded it already has the picture
+    if (student) this.send('host', { t: 'inbox', photo }); else this.sendScreens({ t: 'photo', photo, ...(quiet ? { quiet } : {}), cid: captureId });   // cid: the screen that uploaded it already has the picture
     this.sendDevice(from, { t: 'photo-state', id: photo.id, state: photo.state });
     return json({ photo }, 201);
   }
@@ -577,8 +605,18 @@ export class Session extends DurableObject {
       if (!msg || msg.t !== 'hello') { try { ws.close(4001, 'hello required'); } catch {} return; }
       if (msg.role === 'host') {
         if (!(await this.isHost(m, msg.key))) { try { ws.close(4003, 'forbidden'); } catch {} return; }
-        ws.serializeAttachment({ authed: true, role: 'host', at: a.at, v: typeof msg.v === 'string' ? msg.v.slice(0, 20) : '' });
+        const by = typeof msg.by === 'string' && SCREEN_RE.test(msg.by) ? msg.by : null;
+        ws.serializeAttachment({ authed: true, role: 'host', at: a.at, v: typeof msg.v === 'string' ? msg.v.slice(0, 20) : '', ...(by ? { by } : {}) });
+        if (by) await this.pickMain(by, msg.want);
         ws.send(JSON.stringify(this.hostState(m)));
+        if (by && this.main.by === by) this.sendTo(this.screens().filter(w => w !== ws), { t: 'main', main: this.mainState() });
+      } else if (msg.role === 'pen') {
+        const d = await this.deviceAuth(msg.id, msg.token);
+        if (!d || d.role !== 'teacher' || !SCREEN_RE.test(msg.by || '')) { try { ws.close(4003, 'forbidden'); } catch {} return; }
+        const wasOnline = this.deviceSockets(d.id).length > 0;
+        ws.serializeAttachment({ authed: true, role: 'pen', id: d.id, by: msg.by, at: a.at });
+        ws.send(JSON.stringify(this.penState(m)));
+        if (!wasOnline) this.send('host', { t: 'device', device: this.device(d.id) });
       } else if (msg.role === 'device') {
         const d = await this.deviceAuth(msg.id, msg.token);
         if (!d) { try { ws.send('{"t":"status","status":"removed"}'); ws.close(4003, 'removed'); } catch {} return; }
@@ -605,6 +643,12 @@ export class Session extends DurableObject {
     }
     if (!msg) return;
     if (msg.t === 'ping') { ws.send('{"t":"pong"}'); return; }
+    if (msg.t === 'sync' && a.by && (a.role === 'host' || a.role === 'pen')) {   // passed on as it is; screens check what they get
+      if (msg.by !== a.by || typeof raw !== 'string' || raw.length > MAX_INK_MSG) return;
+      for (const w of this.screens()) if (w !== ws && (!msg.to || this.attached(w).by === msg.to)) { try { w.send(raw); } catch {} }
+      return;
+    }
+    if (msg.t === 'main' && a.role === 'host' && a.by) { await this.setMain({ by: a.by }); this.sendScreens({ t: 'main', main: this.mainState() }); return; }
     if (a.role === 'host' && ['view', 'ink', 'cam', 'laser'].includes(msg.t)) {
       if (!this.watch || msg.by !== this.watch.by) return;   // only the screen that is being shown
       if (msg.t === 'view') return this.relayView(msg);
@@ -628,10 +672,14 @@ export class Session extends DurableObject {
     }
   }
 
-  async webSocketClose(ws) {
+  async webSocketClose(ws, code) {
     const a = this.attached(ws);
+    if (a.authed && a.role === 'host' && a.by && this.loadMeta() && (await this.loadMain()) && this.main.by === a.by && !this.mainOn(ws)) {
+      await this.setMain({ by: a.by, gone: Date.now(), clean: [1000, 1001, 1005].includes(code) });
+      this.sendTo(this.screens().filter(w => w !== ws), { t: 'main', main: this.mainState(ws) });
+    }
     try { ws.close(1000); } catch {}
-    if (a.authed && a.role === 'device' && this.loadMeta() && this.loadMeta().ownerKey) {
+    if (a.authed && (a.role === 'device' || a.role === 'pen') && this.loadMeta() && this.loadMeta().ownerKey) {
       const d = this.device(a.id, ws);
       if (d && !d.online) this.send('host', { t: 'device', device: d });
     }

@@ -15,7 +15,8 @@ const say = (title, text) => { $('msgTitle').textContent = title; $('msgText').t
 
 /* ---------- ink + rotation, as the Viewer expects them ---------- */
 const ink = new Map(), rot = new Map();
-const store = { get:id => [...(ink.get(id) || new Map()).values()], has:id => !!(ink.get(id) || {}).size, rotation:id => rot.get(id) || 0 };
+const marks = id => [...(ink.get(id) || new Map()).values()];
+const store = { get:marks, shown:marks, has:id => !!(ink.get(id) || {}).size, rotation:id => rot.get(id) || 0 };
 
 /* ---------- pictures ---------- */
 const pics = new Map();            // id → Promise<{url}>

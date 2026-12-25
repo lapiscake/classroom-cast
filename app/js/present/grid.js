@@ -26,7 +26,7 @@ export async function paintItem(canvas, item, host, store) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, CW, CH);
   ctx.translate(CW / 2, CH / 2); ctx.rotate(rot * Math.PI / 180); ctx.scale(s, s); ctx.translate(-w / 2, -h / 2);
   ctx.drawImage(im, 0, 0, w, h);
-  drawInk(ctx, store.get(item.id), w, h, {dark:!!(item.board && bgInfo(item.bg).dark)});
+  drawInk(ctx, store.shown(item.id), w, h, {dark:!!(item.board && bgInfo(item.bg).dark)});
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
@@ -59,7 +59,7 @@ export function renderGrid(list, state, act, tiles) {
     t.classList.toggle('cur', p.id === state.cur);
     t.classList.toggle('sel', state.sel.has(p.id));
     t.setAttribute('aria-selected', state.sel.has(p.id));
-    const sig = `${p.bg || ''}|${state.store.rotation(p.id)}|${JSON.stringify(state.store.get(p.id)).length}`;
+    const sig = `${p.bg || ''}|${state.store.rotation(p.id)}|${JSON.stringify(state.store.shown(p.id)).length}|${state.store.revs[p.id] || 0}`;
     if (t.dataset.sig !== sig) { t.dataset.sig = sig; paintItem(t.querySelector('canvas'), p, state.host, state.store); }
   });
 }

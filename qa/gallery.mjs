@@ -58,3 +58,4 @@ try {
   }
 } catch (e) { ok(false, 'gallery crashed: ' + e.message); }
 await br.close();
+process.exit();

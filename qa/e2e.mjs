@@ -7,6 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import puppeteer from 'puppeteer-core';
 import { ok, U, OUT, CHROME, wait, login, pptrCookie, req, api, upload, jpeg, jpegFile, THEMES, readZip } from './lib.mjs';
+import { savePics, openSettings } from './ui.mjs';
 const stripSays = async (pg, re, ms = 6000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await wait(200)) { const l = await pg.$$eval('#strip button', a => a.map(b => b.getAttribute('aria-label') || '').join(' | ')).catch(() => ''); if (re.test(l)) return true; } return false; };
 
 const br = await puppeteer.launch({ executablePath: CHROME, headless: 'new',
@@ -240,7 +241,7 @@ try {
   const DL = path.join(OUT, 'dl-e2e'); fs.rmSync(DL, { recursive: true, force: true }); fs.mkdirSync(DL, { recursive: true });
   const cdp = await br.target().createCDPSession();
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DL, browserContextId: t.browserContext().id, eventsEnabled: true });
-  await click(t, 'Save ZIP button', /save zip|download zip|^save$/i, ['[data-act=zip]', '[data-act=save]'], 's');
+  await click(t, 'Save ZIP button', /save zip|download zip|^save$/i, ['[data-act=zip]', '[data-act=save]'], 's'); await savePics(t);
   let zip = null; for (let i = 0; i < 60 && !zip; i++) { await wait(250); zip = fs.readdirSync(DL).find(f => f.endsWith('.zip')); }
   ok(!!zip, 'Save ZIP downloads a .zip (' + zip + ')');
   if (zip) {
@@ -255,7 +256,7 @@ try {
 
   // ---- themes ----
   for (const [label, id] of [['Chalkboard', 'chalk'], ['Black', 'black']]) {
-    await click(t, 'Settings (gear) button', /settings|gear|⚙/i, ['[data-act=settings]', '[data-act=gear]']);
+    await openSettings(t);
     await wait(300);
     await click(t, `theme swatch ${label}`, new RegExp('^' + label + '$', 'i'), [`[data-theme=${id}]`]);
     await wait(300);
@@ -296,3 +297,4 @@ try {
   if (my2) await req(api(my2.sid), { method: 'DELETE', key: my2.hostKey });
 } catch (e) { if (e.message !== 'stop') console.log('Error ' + e.message); }
 await br.close();
+process.exit();

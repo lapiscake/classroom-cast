@@ -1,5 +1,5 @@
 /* HTTP helpers + in-memory photo cache (blob URLs, revoked on delete/end). */
-import {api} from '../shared/proto.js';
+import {api, deviceAuth, LS_DEV} from '../shared/proto.js';
 
 export class HttpError extends Error { constructor(status, body) { super(`HTTP ${status}`); this.status = status; this.body = body; } }
 
@@ -48,4 +48,11 @@ export class Host {
   seed(id, blob) { if (!this.cache.has(id)) this.cache.set(id, Promise.resolve({blob, url:URL.createObjectURL(blob)})); }
   forget(id) { const p = this.cache.get(id); if (!p) return; this.cache.delete(id); p.then(x => URL.revokeObjectURL(x.url), () => {}); }
   forgetAll() { for (const id of [...this.cache.keys()]) this.forget(id); }
+}
+
+/* v1.14: the teacher's own phone or iPad, joined by QR code and approved (see capture/main.js), used as a pen screen. No host key here. */
+export function savedDevice() { try { const d = JSON.parse(localStorage.getItem(LS_DEV)); return d && d.sid && d.deviceId && d.token ? d : null; } catch { return null; } }
+export class DeviceHost extends Host {
+  constructor(dev) { super(dev.sid, null); this.dev = dev; }
+  get hdr() { const d = savedDevice(); if (d && d.sid === this.sid) this.dev = d; return {Authorization:deviceAuth(this.dev.deviceId, this.dev.token)}; }   // a remembered phone gets a new token now and then
 }

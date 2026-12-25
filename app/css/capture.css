@@ -176,3 +176,8 @@ button:disabled { opacity: .5; cursor: default; }
 }
 #wait-text { font-size: 22px; }
 #wait-name { font-size: 20px; font-weight: 700; opacity: 1 !important; color: #fff; }
+
+/* v1.14: the teacher's own device: Upload | Annotate (the same switch is on the pen screen, present.css .pen-mode) */
+.mode { display: flex; flex: none; padding: 3px; gap: 2px; border-radius: 999px; background: rgba(255,255,255,.12); }
+.mode button { min-height: 38px; padding: 0 13px; border-radius: 999px; background: transparent; color: #fff; font-weight: 600; font-size: 15px; }
+.mode button[aria-pressed="true"] { background: #fff; color: #000; }

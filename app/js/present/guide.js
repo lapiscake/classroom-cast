@@ -1,6 +1,7 @@
 /* Guide panel: short help for teachers. The shortcut table is built from the live key bindings (main.js KEYS). */
 import {joinUrlText} from '../shared/proto.js';
 
+const KEEP = 'Photos open with the Hand. Draw on many slides in a row? Turn on ⋯ More → Settings → Keep tool when changing slides.';
 const TEXT = [
   'Text: click where the note goes and type. Click outside or press Esc to finish. The box grows with your text.',
   'With Text on, tap a note to select it, tap again to edit, or drag it. While typing, drag its dashed border. The handle on its side sets the width. Its small bar has text size, background (card, yellow, none), dot colour, hide and delete. New notes use your last choices.',
@@ -77,14 +78,17 @@ const SECTIONS = adv => {
     ]],
     ['Drawing', adv ? [
       'Pen: four colours. Highlighter: yellow, green or pink, drawn under the pen ink.',
+      'The wavy line on the pen bar shows how thick the pen is. Tap it for the next size (pen and shapes).',
+      KEEP,
       ...TEXT,
-      'Shapes: Line, Arrow, Rectangle and Ellipse. Hold Shift for 15° lines, squares and circles. S / M / L sets the pen width.',
+      'Shapes: Line, Arrow, Rectangle and Ellipse. Hold Shift for 15° lines, squares and circles.',
       'Laser pointer: a red dot with a short trail. Nothing is saved.',
       'Undo / Redo; the bin clears the item (Undo brings it back). The pen bar can dock to any edge or collapse.',
       'New board adds a blank page. Pick its background in the pen bar; ink colours follow a dark ↔ light switch.',
       'With an Apple Pencil, one finger moves the page while the Pencil draws.',
     ] : [
       'Pen: three colours. Highlighter: yellow, green or pink, drawn under the pen ink.',
+      KEEP,
       ...TEXT,
       'Undo takes back the last change. Done closes the pen bar.',
       'New board adds a blank page. Pick its background in the pen bar.',

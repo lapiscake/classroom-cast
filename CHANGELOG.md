@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.14.5 (2026-12-26)
+- New in Settings: Keep tool when changing slides (off by default). On: the pen, or whichever tool you picked, stays until you change it, also after Grid view. A pen that came on by itself on a board still goes back to Hand on a photo.
+- Pen size: the button shows a line as thick as the pen draws, instead of S, M or L. It is greyed out for the highlighter, text and laser, which have no size here.
+- The Add image button's tooltip says that a screenshot can be pasted.
+
 ## 1.14.4 (2026-12-26)
 - Lighter on small laptops (a MacBook Air was reported to hang). Thumbnails, grid, inbox and minimap use small copies instead of full pictures; layers without drawings take no memory; Grid view gives its memory back when closed.
 - Drawing only redraws what changed, once per frame. The laser's glow is cheaper, and a resting laser no longer redraws all the time.

@@ -492,7 +492,6 @@ body.space-hand .pane.laser-on { cursor:grab; }
 .nb-bg[data-b=none] { background:linear-gradient(to top right, transparent 46%, #ff5a4d 46% 54%, transparent 54%); }
 #marksBtn .mk-off { display:none; }
 #marksBtn[aria-pressed="true"] .mk-off { display:inline; }
-.size-btn b { font-size:16px; font-weight:800; }
 .sh-ico { display:flex; }
 .shape-menu .tbtn { min-width:48px; min-height:46px; }
 .shape-menu .tbtn[aria-pressed="true"] { box-shadow:0 0 0 2px var(--blue); }
@@ -642,7 +641,8 @@ body.pen-dev #penChip:not(.off) { display:none; }
 .more-menu .menu-item { font-size:15px; }
 .themes { grid-template-columns:repeat(4, 1fr); }
 .theme { flex-direction:column; justify-content:center; gap:6px; padding:8px 2px; font-size:12.5px; }
-.menu-switch { margin-bottom:2px; }
+.menu-switch { margin-bottom:2px; line-height:1.2; }
+.size-btn svg { overflow:visible; }
 .menu-foot { display:flex; gap:6px; margin-top:4px; padding-top:6px; border-top:1px solid var(--line); }
 .menu-foot .menu-item { flex:1; justify-content:center; }
 .menu-foot:not(:has(.menu-item:not([hidden]))), body.pen-dev .menu-foot { display:none; }

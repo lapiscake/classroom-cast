@@ -3,7 +3,7 @@
 import {LS_HOST, LS_PDFTIP, LS_THEME, MAX_PHOTOS, THEMES, camUrl, joinUrlText, watchUrl, uuid} from '../shared/proto.js';
 import {authMe, createSession, mySession, myDevices, forgetDevice, signOut, Host, DeviceHost, savedDevice, HttpError} from './api.js';
 import {Conn} from './conn.js';
-import {InkStore, PEN_COLORS, HL_COLORS, HL_NAMES, SHAPES} from './ink.js';
+import {InkStore, PEN_COLORS, HL_COLORS, HL_NAMES, SHAPES, SIZES} from './ink.js';
 import {Viewer, input} from './viewer.js';
 import {qrSvg} from './qr.js';
 import {startLink, stopLink} from './link.js';
@@ -33,8 +33,8 @@ const S = {
 const PEN_PAGE = location.hash === '#pen';   // opened with Annotate on the phone page (/c)
 const lsBool = k => { try { return localStorage.getItem(k) === '1'; } catch { return false; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-const LS_HIDE = 'cast.hideNames', LS_SOUND = 'cast.sound', LS_ALIAS = sid => `cast.alias.${sid}`;
-S.hideNames = lsBool(LS_HIDE); S.sound = lsBool(LS_SOUND);
+const LS_HIDE = 'cast.hideNames', LS_SOUND = 'cast.sound', LS_KEEP = 'cast.keepTool', LS_ALIAS = sid => `cast.alias.${sid}`;
+S.hideNames = lsBool(LS_HIDE); S.sound = lsBool(LS_SOUND); S.keepTool = lsBool(LS_KEEP);
 const LS_MODE = 'cast.mode';
 S.ui = (() => { try { return localStorage.getItem(LS_MODE) === 'advanced' ? 'advanced' : 'simple'; } catch { return 'simple'; } })();
 const simple = () => S.ui === 'simple';
@@ -192,7 +192,7 @@ function enter(host, info, dev = false) {
   S.photos = []; S.inbox = []; S.devices = new Map(); S.views = new Map();
   S.code = info.code != null ? String(info.code) : ''; S.joinOpen = info.joinOpen !== false; S.expiresAt = info.expiresAt || 0;
   S.createdAt = info.createdAt || 0; S.prevLive = -1; S.maxed = false; S.warned5 = false; S.viewOpen = false; loadAlias(host.sid);
-  S.blank = false; S.pen = false; S.tool.mode = 'hand'; S.mode = 'single'; S.pick = []; S.add = false; S.addDismissed = false; S.panel = null; S.unseen.clear();
+  S.blank = false; S.pen = S.autoPen = false; S.gridTool = null; S.tool.mode = 'hand'; S.mode = 'single'; S.pick = []; S.add = false; S.addDismissed = false; S.panel = null; S.unseen.clear();
   for (const p of info.photos || []) (p.state === 'inbox' ? S.inbox : S.photos).push(p);
   for (const b of loadBoards(host.sid)) S.photos.push({...b, board:true});
   sortAll();
@@ -588,7 +588,7 @@ function renderPanels() {
   }
   for (const b of document.querySelectorAll('[data-ui]')) b.setAttribute('aria-pressed', b.dataset.ui === S.ui);
   $('wheelBox').hidden = simple() && S.wheel === 'auto';   // Simple: only when it was changed
-  $('hideNamesBtn').setAttribute('aria-checked', S.hideNames); $('soundBtn').setAttribute('aria-checked', S.sound);
+  $('hideNamesBtn').setAttribute('aria-checked', S.hideNames); $('soundBtn').setAttribute('aria-checked', S.sound); $('keepToolBtn').setAttribute('aria-checked', S.keepTool);
   renderExtend();
   if (S.panel === 'inbox') {
     renderInbox($('inboxList'), S.inbox, S.host, inboxActs, S.inboxCards, photoName);
@@ -647,7 +647,9 @@ function renderButtons() {
   if (shIco.dataset.m !== want && want) { shIco.dataset.m = want; shIco.textContent = ''; shIco.append(document.querySelector(`#shapeMenu [data-shape=${want}] svg`).cloneNode(true)); }
   for (const b of document.querySelectorAll('#shapeMenu [data-shape]')) b.setAttribute('aria-pressed', S.tool.mode === b.dataset.shape);
   $('shapeMenu').hidden = !S.shapeOpen || !S.pen || collOf() || simple(); $('shapeMenu').dataset.dock = dockOf();
-  $('sizeBtn').querySelector('b').textContent = S.tool.size; $('sizeBtn').setAttribute('aria-label', `Pen size ${S.tool.size}`);
+  const sz = $('sizeBtn'), szn = {S:'thin', M:'medium', L:'thick'}[S.tool.size] || 'medium';   // the line on the button is as thick as the pen draws
+  sz.querySelector('path').style.strokeWidth = (SIZES[S.tool.size] || SIZES.M).pen; sz.disabled = ['hl', 'text', 'laser'].includes(S.tool.mode);
+  sz.setAttribute('aria-label', `Pen size: ${szn}`); sz.title = sz.disabled ? 'Pen size: only for the pen and shapes' : `Pen size: ${szn}. Tap to change`;
   document.body.classList.toggle('laser-tool', S.tool.mode === 'laser');
   renderPalette();
   for (const s of $('swatches').children) s.setAttribute('aria-pressed', inkOn() && s.dataset.c === S.tool.color);
@@ -751,6 +753,7 @@ function setHideNames(v) {
   renderAll();
 }
 $('hideNamesBtn').onclick = () => setHideNames(!S.hideNames);
+$('keepToolBtn').onclick = () => { S.keepTool = !S.keepTool; lsSet(LS_KEEP, S.keepTool ? '1' : '0'); renderPanels(); };
 $('soundBtn').onclick = () => { S.sound = !S.sound; lsSet(LS_SOUND, S.sound ? '1' : '0'); renderPanels(); if (S.sound) chime(); };
 setInterval(tick, 15e3);
 
@@ -885,6 +888,7 @@ const inkOn = () => S.tool.mode !== 'hand';
 const marking = () => inkOn() && S.tool.mode !== 'laser';   // the laser never blocks auto-show or resets on item change
 function applyTool() { for (const p of S.panes) p.setTool(inkOn() ? S.tool : null); }
 function setPen(on) {   // Pen button: toggles between Hand and the last ink tool
+  if (!on) S.autoPen = false;
   S.pen = on; S.tool.mode = on ? S.lastInk : 'hand';
   S.tool.color = S.lastInk === 'hl' ? S.hlColor : S.penColor || S.tool.color;
   applyTool();
@@ -893,18 +897,20 @@ function setPen(on) {   // Pen button: toggles between Hand and the last ink too
 }
 function setTool(t) {
   if (t.mode) S.shapeOpen = false;
+  if (t.mode === 'hand') S.autoPen = false;
   if (t.mode) { S.tool.mode = t.mode; if (t.mode !== 'hand') S.lastInk = t.mode; }
   if (t.color) { if (S.lastInk === 'hl') S.hlColor = t.color; else S.penColor = t.color; savePen(); }
   S.tool.color = S.lastInk === 'hl' ? S.hlColor : S.penColor || S.tool.color;
   applyTool(); renderButtons();
   if (t.color && S.active) S.active.notes.recolour(S.tool.color, S.tool.slot);   // the selected note follows
 }
-/* switching item: photos open with Hand, boards with the last ink tool */
+/* switching item: photos open with Hand, boards with the last ink tool.
+   Settings → Keep tool when changing slides: the tool stays. A pen that came on by itself on a board (autoPen) still goes back to Hand on a photo */
 function toolFor(id) {
   const it = itemOf(id); if (!it) return;
   if (it.board && S.quiet) return;   // put here from another screen: no pen bar
-  if (it.board) { if (!inkOn()) { S.pen = true; S.tool.mode = S.lastInk; applyTool(); } }
-  else if (marking()) { S.tool.mode = 'hand'; applyTool(); }
+  if (it.board) { if (!inkOn()) { S.pen = S.autoPen = true; S.tool.mode = S.lastInk; applyTool(); } }
+  else { if (marking() && (!S.keepTool || S.autoPen)) { S.tool.mode = 'hand'; applyTool(); } S.autoPen = false; }
 }
 
 function repaint(id) { for (const p of S.panes) if (p.id === id) { p.paint(); p.refreshMini(true); } renderStrip(); }
@@ -1138,12 +1144,14 @@ function renderGridView() {
 function openGrid() {
   if (!S.photos.length) return;
   if (S.mode === 'pick') exitCompare();
-  if (S.pen) { S.pen = false; S.tool.mode = 'hand'; applyTool(); }
+  if (S.pen) { S.gridTool = S.keepTool ? S.tool.mode : null; S.pen = false; S.tool.mode = 'hand'; applyTool(); }
   S.grid = true; S.panel = null; S.add = false; S.sel.clear(); S.selMode = false;
   renderAll(); wake();
   const c = S.tiles.get(S.photos[S.idx] && S.photos[S.idx].id); if (c) { c.scrollIntoView({block:'nearest'}); c.focus({preventScroll:true}); }
 }
-function closeGrid() { S.grid = false; S.sel.clear(); S.selMode = false; renderAll(); }
+function closeGrid() {
+  if (S.gridTool) { S.pen = true; S.tool.mode = S.gridTool; S.gridTool = null; applyTool(); }   // kept while the grid was open
+  S.grid = false; S.sel.clear(); S.selMode = false; renderAll(); }
 function toggleGrid() { S.grid ? closeGrid() : openGrid(); }
 async function deleteItems(ids) {
   ids = ids.filter(id => itemOf(id)); if (!ids.length || penOnly(ids.map(itemOf))) return;
@@ -1508,6 +1516,7 @@ async function addImages(files) {
     else if (done === 1 && $('toast').textContent.startsWith('Adding')) $('toast').hidden = true;
   } finally { adding = false; }
 }
+if (/Mac/.test(navigator.platform)) $('imgBtn').title = $('imgBtn').title.replace('Ctrl+V', '⌘V');
 $('imgBtn').onclick = () => $('imgInput').click();
 $('imgInput').onchange = e => { addImages(e.target.files); e.target.value = ''; };
 let dragN = 0;

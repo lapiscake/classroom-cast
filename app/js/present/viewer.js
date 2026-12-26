@@ -7,7 +7,7 @@
    - Drag: left button pans with the Hand tool; middle button pans with any tool; Space held = temporary Hand.
    - Touch: one finger pans (Hand) or draws (pen); two fingers pinch-zoom and pan with any tool.
    - Double-click / double-tap (Hand): 2× at the point, or back to Fit when zoomed. */
-import {drawInk, HL_PX, SIZES, SHAPES, inkId} from './ink.js';
+import {drawInk, markBox, reach, isHl, HL_PX, SIZES, SHAPES, inkId} from './ink.js';
 import {NoteEditor} from './noteedit.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -16,7 +16,7 @@ export const input = {space:false};   // set by main.js while the Space bar is h
 export class Viewer {
   /* opts: {store, views:Map, onShown(id), onFocus(viewer), onTap(), onInk(id), onView(viewer), onLaser(id, [u, v] | null), wheelMode(), paintMini(canvas, id)} */
   constructor(el, opts) {
-    Object.assign(this, opts, {el, id:null, iw:0, ih:0, r:0, z:1, tx:0, ty:0, tool:null, penSeen:false, ptrs:new Map(), cur:null, token:0});
+    Object.assign(this, opts, {el, id:null, iw:0, ih:0, r:0, z:1, tx:0, ty:0, tool:null, penSeen:false, ptrs:new Map(), cur:null, token:0, cw:0, ch:0});
     el.classList.add('pane');
     this.frame = document.createElement('div'); this.frame.className = 'frame';
     this.img = document.createElement('img'); this.img.alt = ''; this.img.draggable = false;
@@ -61,7 +61,7 @@ export class Viewer {
     this.message(''); this.layout(); this.paint(); this.refreshMini(true);
     this.onShown && this.onShown(id, this);
   }
-  clear() { if (this.notes) this.notes.close(); this.token++; this.id = null; this.img.removeAttribute('src'); this.iw = 0; this.message(''); this.layout(); }
+  clear() { if (this.notes) this.notes.close(); this.token++; this.id = null; this.img.removeAttribute('src'); this.iw = 0; this.message(''); this.layout(); this.paint(); }
   message(t) { this.msg.textContent = t; this.msg.hidden = !t; }
   setRotation(r) { if (this.notes) this.notes.finish(); this.r = r; this.tx = this.ty = 0; this.z = 1; this.layout(true); this.refreshMini(true); }
   reset(anim) { this.z = 1; this.tx = this.ty = 0; this.apply(anim); this.resInk(); }
@@ -74,7 +74,7 @@ export class Viewer {
   }
   textMode() { return !!this.tool && this.tool.mode === 'text'; }
   handMode() { return !this.tool || input.space; }
-  destroy() { if (this.notes) this.notes.destroy(); cancelAnimationFrame(this.lzRaf); this.ro.disconnect(); clearTimeout(this.resT); clearTimeout(this.tapT); this.el.remove(); }
+  destroy() { if (this.notes) this.notes.destroy(); cancelAnimationFrame(this.lzRaf); cancelAnimationFrame(this.lvRaf); this.ro.disconnect(); clearTimeout(this.resT); clearTimeout(this.tapT); this.el.remove(); }
 
   /* --- geometry --- */
   layout(anim) {
@@ -101,6 +101,7 @@ export class Viewer {
     this.el.classList.toggle('zoomed', this.z > 1.01);
     if (this.views && this.id) this.views.set(this.id, {z:this.z, tx:this.tx, ty:this.ty, r:this.r});
     this.renderMini(); if (this.notes) this.notes.render();
+    if (this.laserLive) this.laserKick();   // a resting dot is not redrawn by itself
     this.onView && this.onView(this);
   }
   /* visible region in the rotated item's box, 0..1 ({x0,y0,x1,y1}); full = nothing hidden */
@@ -174,18 +175,41 @@ export class Viewer {
       const k = (window.devicePixelRatio || 1) * clamp(this.z, 1, 3);
       let cw = this.fw * k, ch = this.fh * k; const m = Math.max(cw, ch); if (m > 4096) { cw *= 4096 / m; ch *= 4096 / m; }
       cw = Math.round(cw); ch = Math.round(ch);
-      if (cw !== this.canvas.width || ch !== this.canvas.height) { this.canvas.width = this.hlc.width = cw; this.canvas.height = this.hlc.height = ch; this.paint(); }
+      if (cw !== this.cw || ch !== this.ch) { this.cw = cw; this.ch = ch; this.paint(); }
     };
     now ? go() : (this.resT = setTimeout(go, 160));
   }
   paint() {
-    const c = this.canvas; this.ctx.clearRect(0, 0, c.width, c.height); this.hctx.clearRect(0, 0, c.width, c.height);
-    if (!this.id) return;
+    cancelAnimationFrame(this.lvRaf); this.lvRaf = 0; this.lvBox = null;
+    if (!this.id) { this.layer(this.canvas, false); this.layer(this.hlc, false); return; }
     const n = this.notes, all = this.store.shown(this.id), st = n && n.editing ? all.filter(m => m.id !== n.sel) : all;   // the note being typed is a text field
     this.frame.classList.toggle('marks-off', !!this.store.peek && this.store.hidden(this.id));   // pen screen: hidden from the class, faint here
-    drawInk(this.hctx, st, c.width, c.height, {only:'hl', dark:this.dark});
-    drawInk(this.ctx, st, c.width, c.height, {only:'pen', dark:this.dark, peek:this.store.peek});
+    if (this.layer(this.hlc, st.some(isHl))) drawInk(this.hctx, st, this.cw, this.ch, {only:'hl', dark:this.dark});
+    if (this.layer(this.canvas, st.some(m => !isHl(m)))) drawInk(this.ctx, st, this.cw, this.ch, {only:'pen', dark:this.dark, peek:this.store.peek});
+    this.lvN = this.cur && this.cur.p ? this.cur.p.length : 0;
     if (n) n.render();
+  }
+  /* clears a canvas and sets its size. One with nothing on it takes no memory (up to 50 MB each) and no work for the graphics card */
+  layer(c, used) {
+    used = used && this.cw > 0 && this.ch > 0; c.hidden = !used;
+    const w = used ? this.cw : 0, h = used ? this.ch : 0;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } else if (used) c.getContext('2d').clearRect(0, 0, w, h);
+    return used;
+  }
+  /* the stroke being drawn: once per frame, and only the part that changed. paint() draws everything again when it is finished */
+  liveKick() { if (!this.lvRaf) this.lvRaf = requestAnimationFrame(() => { this.lvRaf = 0; this.live(); }); }
+  live() {
+    const s = this.cur, W = this.cw, H = this.ch; if (!s || !s.p || s.item !== this.id) return;
+    const hl = isHl(s), c = hl ? this.hlc : this.canvas; if (c.hidden || c.width !== W) return this.paint();
+    if (s.t === 'pen') {   // opaque: add the new piece on top
+      const from = Math.max(0, this.lvN - 1); if (s.p.length === this.lvN) return;
+      drawInk(this.ctx, [{...s, p:s.p.slice(from)}], W, H, {only:'pen', dark:this.dark}); this.lvN = s.p.length; return;
+    }
+    // see-through or changing shape: draw its surroundings again
+    const r = reach(s, Math.max(W, H)), b = markBox(s), now = [b[0] * W - r, b[1] * H - r, b[2] * W + r, b[3] * H + r], was = this.lvBox || now; this.lvBox = now;
+    const box = [Math.floor(Math.min(now[0], was[0])), Math.floor(Math.min(now[1], was[1])), Math.ceil(Math.max(now[2], was[2])), Math.ceil(Math.max(now[3], was[3]))];
+    const ctx = hl ? this.hctx : this.ctx; ctx.save(); ctx.beginPath(); ctx.rect(box[0], box[1], box[2] - box[0], box[3] - box[1]); ctx.clip(); ctx.clearRect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
+    drawInk(ctx, this.store.shown(this.id), W, H, {only:hl ? 'hl' : 'pen', dark:this.dark, peek:this.store.peek, box, live:s}); ctx.restore();
   }
 
   /* --- minimap (picture-in-picture) + zoom chip --- */
@@ -255,7 +279,7 @@ export class Viewer {
     if (!this.cur && this.tool && this.tool.mode === 'laser' && e.pointerType === 'mouse' && !e.buttons && !input.space) return this.laserAdd(e);
     if (this.cur && e.pointerId === this.curId && SHAPES.includes(this.cur.t)) {
       this.cur.p[1] = this.snapEnd(this.cur.p[0], this.toImage(e.clientX, e.clientY), this.cur.t, e.shiftKey);
-      this.paint(); return;
+      this.liveKick(); return;
     }
     if (this.cur && e.pointerId === this.curId) {
       const q0 = this.ptrs.get(e.pointerId); if (q0) { q0.x = e.clientX; q0.y = e.clientY; }
@@ -265,7 +289,7 @@ export class Viewer {
         if (Math.abs(p[0] - l[0]) * this.fw * this.z + Math.abs(p[1] - l[1]) * this.fh * this.z < 1.5) continue;
         this.cur.p.push(p);
       }
-      this.paint(); return;
+      this.liveKick(); return;
     }
     const q = this.ptrs.get(e.pointerId); if (!q) return;
     q.x = e.clientX; q.y = e.clientY;
@@ -338,7 +362,7 @@ export class Viewer {
     if (c && SHAPES.includes(c.t)) {   // a click without a drag makes no shape
       const [a, b] = c.p; if (Math.abs(a[0] - b[0]) * this.fw * this.z + Math.abs(a[1] - b[1]) * this.fh * this.z < 4) return this.cancelStroke();
     }
-    this.cur = null; this.curId = null; this.store.save(); this.refreshMini(true); this.onInk && this.onInk(this.id);
+    this.cur = null; this.curId = null; this.paint(); this.store.save(); this.refreshMini(true); this.onInk && this.onInk(this.id);
   }
   /* Shift: lines / arrows snap to 15° steps, rectangles / ellipses become squares / circles (in image pixels) */
   snapEnd(a, b, t, shift) {
@@ -366,25 +390,28 @@ export class Viewer {
     if (!this.laserLive && this.laserOut) { this.laserOut = false; this.onLaser && this.onLaser(this.id, null); } if (!this.lzRaf) this.lzRaf = requestAnimationFrame(() => this.laserDraw()); }
   laserDraw() {
     this.lzRaf = 0;
-    const c = this.lz, k = window.devicePixelRatio || 1, W = this.el.clientWidth, H = this.el.clientHeight, now = performance.now();
-    if (c.width !== Math.round(W * k) || c.height !== Math.round(H * k)) { c.width = Math.round(W * k); c.height = Math.round(H * k); }
-    const ctx = c.getContext('2d'); ctx.setTransform(k, 0, 0, k, 0, 0); ctx.clearRect(0, 0, W, H);
-    if (this.iw) for (const p of this.trail) if (p.u != null) [p.x, p.y] = this.toPane(p.u, p.v);
-    const last = this.trail[this.trail.length - 1];
+    const c = this.lz, now = performance.now(); if (this.trail.length) this.dot = this.trail[this.trail.length - 1];
     this.trail = this.trail.filter(p => now - p.t < 600);
-    ctx.lineCap = ctx.lineJoin = 'round'; ctx.shadowColor = 'rgba(255,40,30,.9)'; ctx.shadowBlur = 12;
-    for (let i = 1; i < this.trail.length; i++) {
-      const a = this.trail[i - 1], b = this.trail[i], f = 1 - (now - b.t) / 600;
+    if (!this.laserLive && !this.trail.length) { c.width = c.height = 0; this.dot = null; return; }   // put away: gives its memory back
+    const k = window.devicePixelRatio || 1, W = this.el.clientWidth, H = this.el.clientHeight, cw = Math.round(W * k), ch = Math.round(H * k);
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    const ctx = c.getContext('2d'), t = this.trail, dot = this.laserLive && this.dot; ctx.setTransform(k, 0, 0, k, 0, 0); ctx.clearRect(0, 0, W, H);
+    if (this.iw) for (const p of dot ? [...t, dot] : t) if (p.u != null) [p.x, p.y] = this.toPane(p.u, p.v);
+    ctx.lineCap = ctx.lineJoin = 'round';   // glow without shadowBlur: that blurs every piece of the trail on its own, each frame
+    if (t.length > 1) {
+      ctx.strokeStyle = 'rgba(255,40,30,.16)'; ctx.lineWidth = 16; ctx.beginPath(); ctx.moveTo(t[0].x, t[0].y); for (const p of t) ctx.lineTo(p.x, p.y); ctx.stroke();
+    }
+    for (let i = 1; i < t.length; i++) {
+      const a = t[i - 1], b = t[i], f = 1 - (now - b.t) / 600;
       ctx.strokeStyle = `rgba(255,50,40,${(f * .8).toFixed(3)})`; ctx.lineWidth = 2 + 6 * f;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
-    if (this.laserLive && last) {
-      ctx.fillStyle = 'rgba(255,60,50,.35)'; ctx.beginPath(); ctx.arc(last.x, last.y, 14, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#ff2a1f'; ctx.beginPath(); ctx.arc(last.x, last.y, 7, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0; ctx.fillStyle = '#ffd6d2'; ctx.beginPath(); ctx.arc(last.x, last.y, 2.5, 0, Math.PI * 2); ctx.fill();
-      if (!this.trail.length) this.trail.push({...last, t:now - 590});   // keep the dot while the pointer rests
+    if (dot) {
+      const g = ctx.createRadialGradient(dot.x, dot.y, 6, dot.x, dot.y, 22); g.addColorStop(0, 'rgba(255,45,35,.75)'); g.addColorStop(.5, 'rgba(255,45,35,.3)'); g.addColorStop(1, 'rgba(255,45,35,0)');
+      const disc = (r, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(dot.x, dot.y, r, 0, Math.PI * 2); ctx.fill(); };
+      disc(22, g); disc(7, '#ff2a1f'); disc(2.5, '#ffd6d2');
     }
-    if (this.trail.length || this.laserLive) this.laserKick();
+    if (t.length) this.laserKick();   // a resting dot needs no more frames
   }
   cancelStroke() {
     if (!this.cur) return;

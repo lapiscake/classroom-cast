@@ -12,7 +12,7 @@ case "$U" in *127.0.0.1*|*localhost*) T=$(sed -n 's/^QA_TOKEN=//p' ../server/.de
 export npm_config_cache="$(pwd)/../.npm-cache"
 [ -d node_modules ] || npm install --no-fund --no-audit >/dev/null
 mkdir -p out; fail=0
-TESTS="${*:-api ws security v04api expiry e2e presenter v04ui activity v06 modes addimage v11 gallery pdf watch follow notes lesson pen panels undo phonepdf devices link}"   # devices last: it spends the join-code lookup budget for this IP
+TESTS="${*:-api ws security v04api expiry e2e presenter v04ui activity v06 modes addimage v11 gallery pdf watch follow notes lesson pen panels undo live phonepdf devices link}"   # devices last: it spends the join-code lookup budget for this IP
 for t in $TESTS; do
   r=$(node $t.mjs "$(pwd)/out" 2>&1); code=$?
   printf "%s\n" "$r" > out/log_$t.txt

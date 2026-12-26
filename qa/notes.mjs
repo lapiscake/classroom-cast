@@ -20,7 +20,7 @@ try {
   const vis = sel => t.evaluate(s => { const e = document.querySelector(s); if (!e || e.closest('[hidden]')) return null; const r = e.getBoundingClientRect(); return r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : null; }, sel);
   const act = async a => { await t.click(`[data-note=${a}]`); await wait(200); };
   const undo = async () => { await t.keyboard.down('Control'); await t.keyboard.press('z'); await t.keyboard.up('Control'); await wait(250); };
-  const px = (p, x, y) => p.evaluate((x, y) => { const c = document.querySelectorAll('.frame canvas')[1], r = c.getBoundingClientRect(); return [...c.getContext('2d').getImageData(Math.round((x - r.left) / r.width * c.width), Math.round((y - r.top) / r.height * c.height), 1, 1).data]; }, x, y);
+  const px = (p, x, y) => p.evaluate((x, y) => { const c = document.querySelectorAll('.frame canvas')[1], r = c.getBoundingClientRect(); if (!c.width) return [0, 0, 0, 0]; return [...c.getContext('2d').getImageData(Math.round((x - r.left) / r.width * c.width), Math.round((y - r.top) / r.height * c.height), 1, 1).data]; }, x, y);
 
   const uncover = async p => { await p.evaluate(() => { const b = document.getElementById('addClose'); if (b.offsetParent) b.click(); }); await wait(200); };
   await section('make', async () => {
@@ -102,7 +102,8 @@ try {
     ok(!(await last()).h, 'Hand: a click on the dot shows the note'); ok(!!(await until(() => got.some(m => m.includes('First line')))), 'and now the class sees it'); await wait(200);
     await wait(500); await t.mouse.click(520, 265); await wait(300); ok((await last()).h === true, 'Hand: another click hides it again'); await wait(500); await t.mouse.click(f.x + n.x * f.w + 8, f.y + n.y * f.h + 8); await wait(300); ok(!(await last()).h, 'and a third shows it');
     await t.mouse.move(520, 265); await t.mouse.down(); await t.mouse.move(560, 300, { steps: 5 }); await t.mouse.up(); await wait(200); ok(!(await last()).h, 'dragging across it does not hide it'); await shot(c, 'notes-viewer');
-    const ink = p => p.evaluate(() => { const k = document.querySelectorAll('.frame canvas')[1], d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; let s = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) s++; return s; });
+    const ink = p => p.evaluate(() => { const k = document.querySelectorAll('.frame canvas')[1]; if (!k.width) return 0;   // nothing drawn: the layer is empty
+      const d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; let s = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) s++; return s; });
     await t.click('#marksBtn'); ok(!!(await until(async () => !(await ink(t)) && !(await ink(c)))), 'Hide marks: gone here and for the class'); ok(/show marks/i.test(await t.$eval('#marksBtn', e => e.textContent)), 'button says Show marks');
     await t.reload(); await wait(1500); await uncover(t); await t.evaluate(id => document.querySelector(`#strip .thumb[data-id="${id}"]`).click(), pid); await wait(500);
     ok(!(await ink(t)) && (await notes()).length === 1, 'still hidden after a reload, nothing lost');

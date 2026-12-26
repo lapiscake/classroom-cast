@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.4 (2026-12-26)
+- Lighter on small laptops (a MacBook Air was reported to hang). Thumbnails, grid, inbox and minimap use small copies instead of full pictures; layers without drawings take no memory; Grid view gives its memory back when closed.
+- Drawing only redraws what changed, once per frame. The laser's glow is cheaper, and a resting laser no longer redraws all the time.
+- Panels no longer blur what is behind them (they are 95% solid, so it hardly showed).
+- New: `qa/run.sh <url> perf` measures memory and processor use.
+
 ## 1.14.3 (2026-12-25)
 - Undo, Redo and Hide marks now match the slide on screen. After changing slides or reloading they showed the state of the slide before.
 - Refreshing keeps the slide you were on, on the main screen and on a pen screen. Before, it jumped to the last slide.

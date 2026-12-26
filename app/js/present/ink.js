@@ -25,7 +25,20 @@ export const inkId = () => 'k' + Array.from(crypto.getRandomValues(new Uint8Arra
 /* Draws marks onto ctx in a box of W×H device px whose origin is the image's top-left.
    Highlighter strokes go first (beneath the pen): flat square cap, semi-transparent; multiply on light backgrounds.
    o.peek = hidden notes are drawn faintly next to their dot (pen screen).
+   o.box = [x0, y0, x1, y1] in device px: the caller clips to it, marks wholly outside are skipped; o.live = the mark still being drawn.
    o.only = 'hl' | 'pen' draws one layer (the viewer has a canvas per layer); o.dark = dark background. */
+const boxes = new WeakMap();   // finished marks never change, so their box is worked out once
+export function markBox(s) {   // the points only, 0..1
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of s.p) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return [x0, y0, x1, y1];
+}
+/* how far ink reaches beyond its points, px: half the line, square ends, an arrow's head */
+export const reach = (s, L) => Math.max(1, (s.w || .002) * L) * (s.t === 'arrow' ? 4.5 : 1.5) + (s.t === 'arrow' ? L * .012 : 0) + 2;
+function outside(s, W, H, L, o) {
+  let b = s === o.live ? markBox(s) : boxes.get(s); if (!b) boxes.set(s, b = markBox(s));
+  const r = reach(s, L), q = o.box; return b[2] * W + r < q[0] || b[0] * W - r > q[2] || b[3] * H + r < q[1] || b[1] * H - r > q[3];
+}
 export function drawInk(ctx, strokes, W, H, o = {}) {
   const L = Math.max(W, H);
   ctx.save();
@@ -39,7 +52,7 @@ export function drawInk(ctx, strokes, W, H, o = {}) {
       if (isHl(s) !== hl) continue;
       ctx.strokeStyle = ctx.fillStyle = s.c; const lw = ctx.lineWidth = Math.max(.5, (s.w || .002) * L);
       if (s.t === 'text') { if (s.text || s.h) drawNote(ctx, s, W, H, o.dark, o.peek); continue; }
-      if (!s.p || !s.p.length) continue;
+      if (!s.p || !s.p.length || (o.box && outside(s, W, H, L, o))) continue;
       if (SHAPES.includes(s.t)) {
         const [a, b] = [s.p[0], s.p[s.p.length - 1]], x0 = a[0] * W, y0 = a[1] * H, x1 = b[0] * W, y1 = b[1] * H;
         ctx.beginPath();

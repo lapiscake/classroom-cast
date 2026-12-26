@@ -9,6 +9,8 @@ Cast puts student work on the classroom screen. Take a photo with your phone, an
 - Photos are temporary. Everything in a session is deleted when it ends, after 4 hours by default (12 at most).
 - It is designed to run on Cloudflare's free plan.
 
+**[Download the latest release](https://github.com/lapiscake/classroom-cast/releases/latest)** · [What changed in each version](CHANGELOG.md)
+
 ## What it does
 
 | | |

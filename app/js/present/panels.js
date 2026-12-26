@@ -74,7 +74,7 @@ export function renderInbox(list, inbox, host, act, cards, nameOf = p => p.name)
       const who = nameOf(p) || 'a student';
       c = el('li', 'inbox-card'); c.setAttribute('aria-label', `Photo from ${who}`);
       const img = el('img'); img.alt = ''; img.draggable = false; img.decoding = 'async';
-      host.photo(p.id).then(x => { img.src = x.url; }, () => c.classList.add('broken'));
+      host.thumb(p.id).then(x => { img.src = x.url; }, () => c.classList.add('broken'));
       const pic = btn('', 'inbox-pic', null, () => act.show(p)); pic.append(img); pic.tabIndex = -1; pic.setAttribute('aria-hidden', 'true');
       const row = el('div', 'inbox-row');
       row.append(

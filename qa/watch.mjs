@@ -93,7 +93,7 @@ await section('ui', async () => {
   await c.$eval('#code', e => { e.value = ''; }); await c.type('#code', code);
   // state of the viewer page: size of picture shown, ink pixels, state
   const view = () => c.evaluate(() => { const i = document.querySelectorAll('.frame img'), k = document.querySelector('.frame canvas:not(.hl)'); let ink = 0;
-    if (k && k.width) { const d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; for (let n = 3; n < d.length; n += 4) if (d[n]) ink++; }
+    if (k && k.width) { const d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; for (let n = 3; n < d.length; n += 4) ink += d[n] / 255; ink = Math.round(ink); }   // total ink, not pixels touched: edges are smoothed a little differently on the graphics card
     const f = document.querySelector('.frame'); return { st: document.body.dataset.state, n: i.length, w: i[0]?.naturalWidth, h: i[0]?.naturalHeight, ink, tr: f ? f.style.transform : '' }; });
   const sees = (f, ms = 8000) => until(async () => { const v = await view(); return f(v) && v; }, ms);
   ok(!!(await sees(v => v.st === 'live' && v.w === 400)), 'viewer shows the current photo');
@@ -104,7 +104,7 @@ await section('ui', async () => {
   await t.keyboard.press('p'); await wait(200); await draw(550, 700);
   const one = await sees(v => v.ink > 50); ok(!!one, 'pen mark appears'); await shot(c, 'watch-ink');
   await draw(550, 750); const two = await sees(v => v.ink > one.ink); ok(!!two, 'second mark appears');
-  await t.click('#undoBtn'); ok(!!(await sees(v => v.ink <= one.ink * 1.05 && v.ink > 0)), 'undo is followed');
+  await t.click('#undoBtn'); ok(!!(await sees(v => v.ink <= one.ink * 1.05 && v.ink > 0)), `undo is followed (${one.ink} → ${two?.ink} → ${(await view()).ink})`);
   await t.keyboard.press('v'); await t.keyboard.press('r'); ok(!!(await sees(v => /rotate\(90deg\)/.test(v.tr))), 'rotate is followed');
   await t.keyboard.press('b'); ok(!!(await sees(v => v.st === 'blank')), 'Blank is followed');
   await t.keyboard.press('b'); ok(!!(await sees(v => v.st === 'live' && v.w === 600 && v.ink > 0)), 'unblank brings the page and ink back');

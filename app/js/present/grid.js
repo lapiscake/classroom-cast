@@ -4,12 +4,12 @@ import {drawInk} from './ink.js';
 import {bgImage, bgInfo} from './boards.js';
 
 const TW = 480, TH = 270;
-const imgs = new Map();   // key → Promise<HTMLImageElement>
-function imageFor(item, host) {
+const imgs = new Map();   // key → Promise<{im, w, h}>: the small copy, and the size of the original
+function imageFor(item, host, soon) {
   const key = item.board ? 'bg:' + item.bg : item.id;
   let p = imgs.get(key);
   if (!p) {
-    p = (item.board ? bgImage(item.bg) : host.photo(item.id)).then(({url}) => { const im = new Image(); im.src = url; return im.decode().then(() => im); });
+    p = (item.board ? bgImage(item.bg) : host.thumb(item.id, soon)).then(({url, w, h}) => { const im = new Image(); im.src = url; return im.decode().then(() => ({im, w:w || im.naturalWidth, h:h || im.naturalHeight})); });
     p.catch(() => imgs.delete(key));
     imgs.set(key, p);
   }
@@ -19,9 +19,9 @@ export function forgetGridImage(id) { imgs.delete(id); }
 export function clearGridImages() { imgs.clear(); }
 
 /* draws item (rotation applied, contained) + ink into the whole canvas */
-export async function paintItem(canvas, item, host, store) {
-  let im; try { im = await imageFor(item, host); } catch { canvas.classList.add('broken'); return; }
-  const ctx = canvas.getContext('2d'), w = im.naturalWidth, h = im.naturalHeight, rot = store.rotation(item.id), odd = rot % 180 !== 0;
+export async function paintItem(canvas, item, host, store, soon) {
+  let pic; try { pic = await imageFor(item, host, soon); } catch { canvas.classList.add('broken'); return; }
+  const {im, w, h} = pic, ctx = canvas.getContext('2d'), rot = store.rotation(item.id), odd = rot % 180 !== 0;
   const CW = canvas.width, CH = canvas.height, s = Math.min(CW / (odd ? h : w), CH / (odd ? w : h));
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, CW, CH);
   ctx.translate(CW / 2, CH / 2); ctx.rotate(rot * Math.PI / 180); ctx.scale(s, s); ctx.translate(-w / 2, -h / 2);

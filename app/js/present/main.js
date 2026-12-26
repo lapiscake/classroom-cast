@@ -485,7 +485,7 @@ function onShown(id) { const it = itemOf(id); if (!S.second && !S.blank && S.con
 function resendShown() { if (!S.blank) for (const p of S.panes) if (p.id && p.iw) onShown(p.id); }
 
 function makePane(el) {
-  const v = new Viewer(el, {store:S.store, views:S.views, onView:() => { document.body.classList.toggle('mm-on', S.panes.some(p => !p.mini.hidden)); caster.moved(); }, onLaser:(id, p) => caster.laser(id, p), wheelMode:() => S.wheel, paintMini:(c, id) => { const it = itemOf(id); if (it) paintItem(c, it, S.host, S.store); }, onShown, onFocus:p => { S.active = p; markActive(); }, onTap:toggleChrome, onInk:() => { renderStrip(); renderButtons(); }});
+  const v = new Viewer(el, {store:S.store, views:S.views, onView:() => { document.body.classList.toggle('mm-on', S.panes.some(p => !p.mini.hidden)); caster.moved(); }, onLaser:(id, p) => caster.laser(id, p), wheelMode:() => S.wheel, paintMini:(c, id) => { const it = itemOf(id); if (it) paintItem(c, it, S.host, S.store, true); }, onShown, onFocus:p => { S.active = p; markActive(); }, onTap:toggleChrome, onInk:() => { renderStrip(); renderButtons(); }});
   v.setTool(inkOn() ? S.tool : null);
   return v;
 }
@@ -497,6 +497,7 @@ const addVisible = () => !S.second && (S.add || (!S.addDismissed && !liveDevices
 
 function renderAll() { if (S.sync) S.sync.flush(); numberDevices(); renderStrip(); renderGridView(); renderInfo(); renderPanels(); renderButtons(); }
 
+const put = (el, t) => { t = String(t); if (el.textContent !== t) el.textContent = t; };   // an unchanged label costs no layout
 function renderStrip() {
   const strip = $('strip'), want = new Set(S.photos.map(p => p.id));
   for (const [id, el] of S.thumbs) if (!want.has(id)) { el.remove(); S.thumbs.delete(id); }
@@ -511,18 +512,21 @@ function renderStrip() {
       else {
         const img = document.createElement('img'); img.alt = ''; img.decoding = 'async'; img.draggable = false;
         el.append(img, n, nm);
-        S.host.photo(p.id).then(x => { img.src = x.url; }, () => el.classList.add('broken'));
+        S.host.thumb(p.id).then(x => { img.src = x.url; }, () => el.classList.add('broken'));
       }
       el.onclick = () => thumbClick(p.id);
       S.thumbs.set(p.id, el);
     }
     if (strip.children[i] !== el) strip.insertBefore(el, strip.children[i] || null);
-    el.querySelector('.num').textContent = i + 1;
+    put(el.querySelector('.num'), i + 1);
     const label = p.board ? 'Board' : photoName(p);
-    el.querySelector('.tname').textContent = label;
+    put(el.querySelector('.tname'), label);
     el.setAttribute('aria-label', p.board ? `Board, item ${i + 1}` : label ? `Photo ${i + 1}, ${label}` : `Photo ${i + 1}`);
     el.title = label;
-    if (p.board) paintThumb(el.querySelector('canvas'), p, S.store.shown(p.id));
+    if (p.board) {   // drawn again only when something on it changed: marks are replaced, never edited in place, except the one being drawn
+      const l = S.store.shown(p.id), was = el.painted, live = l.some(m => S.panes.some(q => q.cur === m));
+      if (live || !was || was.bg !== p.bg || !S.store.alike(was.l, l)) { paintThumb(el.querySelector('canvas'), p, l); el.painted = live ? null : {bg:p.bg, l:l.slice()}; }
+    }
     el.classList.toggle('cur', p.id === cur);
     el.setAttribute('aria-selected', p.id === cur);
     el.classList.toggle('picked', S.mode !== 'single' && S.pick.includes(p.id));
@@ -1121,7 +1125,7 @@ const gridActs = {
 };
 function renderGridView() {
   $('grid').hidden = !S.grid;
-  if (!S.grid) return;
+  if (!S.grid) { if (S.tiles.size) { $('gridList').textContent = ''; S.tiles.clear(); } return; }   // closed: give the memory of its canvases back
   const cur = S.mode === 'compare' ? S.active && S.active.wanted : S.photos[S.idx] && S.photos[S.idx].id;
   renderGrid($('gridList'), {items:S.photos, cur, sel:S.sel, selMode:S.selMode, host:S.host, store:S.store, nameOf:photoName}, gridActs, S.tiles);
   const n = S.sel.size;

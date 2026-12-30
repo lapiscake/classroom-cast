@@ -9,10 +9,10 @@ const MAX_PHOTO_BYTES = 1.5 * 1024 * 1024;
 const MAX_PHOTOS = 120;              // reel + inbox
 const MAX_INBOX_PER_DEVICE = 10;
 const STUDENT_UPLOAD_GAP_MS = 3000;
-const UPLOAD_GAP_MS = 300;
+const UPLOAD_GAP_MS = 300;           // at most 1 upload per 300 ms per uploader (a device, or the teacher's screens together)
 const UNSEND_MS = 10e3;              // a device may unsend its own photo for 10 s
 const EXTEND_MS = 3600e3;            // +1 h per extend
-const MAX_SESSION_MS = 12 * 3600e3;  // never more than 12 h after creation (QA_MAX_MS overrides)           // at most 1 upload per 300 ms per session
+const MAX_SESSION_MS = 12 * 3600e3;  // never more than 12 h after creation (QA_MAX_MS overrides)
 const JOIN_GAP_MS = 500;             // at most 1 join per 500 ms per session
 const MAX_DEVICES = 80, MAX_PENDING = 40;
 const NAME_MAX = 30;
@@ -23,7 +23,6 @@ const PDF_STALE_MS = 20e3;           // a computer that stopped reporting for th
 const MAX_SOCKETS = 200;
 const MAX_VIEWERS = 100;             // v1.7 class viewers; leaves sockets for the teacher and phones
 const MAX_INK_MSG = 900e3;
-const SESSION_TTL_FALLBACK = 4 * 3600e3;
 const CAPTURE_RE = /^[A-Za-z0-9-]{8,64}$/;
 const BOARD_RE = /^b[0-9a-z]{8}$/, BG_RE = /^[a-z]{1,12}$/, SCREEN_RE = /^[A-Za-z0-9-]{8,40}$/;
 const MAIN_GRACE_MS = 15e3;           // v1.14: a main screen that lost its connection keeps its place this long
@@ -44,9 +43,8 @@ export class Session extends DurableObject {
     this.watch = undefined;      // v1.7 class viewing: null = off, else {code, key, by, cur:[photo ids on screen]}
     this.main = undefined;       // v1.14 main screen: null = none yet, else {by, gone, clean}; the other screens of the teacher are pen screens
     this.watchQ = Promise.resolve();
-    this.lastUpload = 0;
     this.lastJoin = 0;
-    this.lastByDevice = new Map();
+    this.lastByDevice = new Map();   // uploader (device id or 'host') → time of its last upload
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
   }
 
@@ -60,11 +58,11 @@ export class Session extends DurableObject {
     return this.meta;
   }
 
-  /* Live session meta, or null (also wipes an expired or pre-v0.2 one). */
+  /* Live session meta, or null (also wipes an expired one). */
   async live() {
     const m = this.loadMeta();
     if (!m) return null;
-    if (Date.now() >= m.expiresAt || !m.ownerKey) { await this.wipe(m.ownerKey ? 'expiry' : 'wipe'); return null; }
+    if (Date.now() >= m.expiresAt) { await this.wipe('expiry'); return null; }
     await this.loadWatch(); await this.loadMain();
     return m;
   }
@@ -81,16 +79,15 @@ export class Session extends DurableObject {
 
   async isLive() { return !!(await this.live()); }
 
-  /* reason: 'end' (teacher), 'expiry' (alarm / late request) or 'wipe' (legacy cleanup). Logs session-end with counts only. */
-  async wipe(reason = 'wipe') {
+  /* reason: 'end' (teacher) or 'expiry' (alarm / late request). Logs session-end with counts only. */
+  async wipe(reason) {
     const m = this.loadMeta();
-    if (m && m.ownerKey) {
+    if (m) {
       try {
         const photos = this.sql.exec('SELECT state, COUNT(*) AS n FROM photos GROUP BY state').toArray();
         const devices = {};
         for (const r of this.sql.exec('SELECT role, COUNT(*) AS n FROM devices GROUP BY role').toArray()) devices[r.role] = r.n;
-        const created = m.createdAt || (m.expiresAt - SESSION_TTL_FALLBACK);
-        const d = { s: shortSid(m.sid), why: reason, mins: Math.max(0, Math.round((Date.now() - created) / 60e3)),
+        const d = { s: shortSid(m.sid), why: reason, mins: Math.max(0, Math.round((Date.now() - m.createdAt) / 60e3)),
           reel: photos.find(r => r.state === 'reel')?.n || 0, inbox: photos.find(r => r.state === 'inbox')?.n || 0,
           devices, peak: (await this.ctx.storage.get('peak')) || 0, extends: (await this.ctx.storage.get('extends')) || 0 };
         audit(this.env, { e: m.owner, type: 'session-end', d }, this.ctx);
@@ -104,7 +101,7 @@ export class Session extends DurableObject {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.meta = null; this.watch = null; this.main = null; this.pdfOk = false;
-    if (m && m.ownerKey) {
+    if (m) {
       try { await this.env.OWNER.get(this.env.OWNER.idFromName(m.ownerKey)).clearActive(m.sid); } catch (e) { console.error('owner clear', e); }
       try { await this.env.CODES.get(this.env.CODES.idFromName('codes')).release(m.code, m.sid); } catch (e) { console.error('code release', e); }
       if (w) try { await this.env.CODES.get(this.env.CODES.idFromName('codes')).release(w.code, m.sid, 'w:'); } catch (e) { console.error('watch code release', e); }
@@ -123,11 +120,12 @@ export class Session extends DurableObject {
     return { expiresAt };
   }
 
-  /* RPC from the Owner DO: a remembered phone joins as role teacher (new per-session token). */
+  /* RPC from the Owner DO: a remembered phone joins as role teacher (new per-session token). {error:'removed'}: the teacher removed it from this session. */
   async admitTrusted({ deviceId, name }) {
     const m = await this.live();
     if (!m || !ID_RE.test(deviceId)) return null;
     const token = randomKey(), tokenHash = await sha256(token);
+    if (((await this.ctx.storage.get('kicked')) || []).includes(deviceId)) return { error: 'removed' };
     const cur = this.deviceRow(deviceId);
     name = cleanName(name) || (cur && cur.name) || 'Teacher phone';
     if (cur) this.sql.exec("UPDATE devices SET role = 'teacher', tokenHash = ?, name = ? WHERE id = ?", tokenHash, name, deviceId);
@@ -426,8 +424,7 @@ export class Session extends DurableObject {
   /* +1 h from max(expiresAt, now), capped at createdAt + 12 h. Capped -> 409 {error:'max', expiresAt} (still applied up to the cap). */
   async extend(m) {
     const maxMs = Number(this.env.QA_MAX_MS) > 0 ? Number(this.env.QA_MAX_MS) : MAX_SESSION_MS;
-    const created = m.createdAt || (m.expiresAt - SESSION_TTL_FALLBACK);   // pre-v0.4 sessions have no createdAt
-    const cap = created + maxMs, want = Math.max(m.expiresAt, Date.now()) + EXTEND_MS;
+    const cap = m.createdAt + maxMs, want = Math.max(m.expiresAt, Date.now()) + EXTEND_MS;
     const next = Math.min(want, cap);
     if (next > m.expiresAt) {
       this.sql.exec('UPDATE meta SET expiresAt = ?', next);
@@ -447,7 +444,8 @@ export class Session extends DurableObject {
   async deviceAction(m, req, id) {
     const row = this.deviceRow(id);
     if (!row) return json({ error: 'not found' }, 404);
-    if (req.method === 'DELETE') {   // kick: token revoked
+    if (req.method === 'DELETE') {   // kick: token revoked, and a remembered phone can't let itself in again
+      await this.ctx.storage.put('kicked', [...((await this.ctx.storage.get('kicked')) || []).filter(x => x !== id), id].slice(-200));
       this.sendDevice(id, { t: 'status', status: 'removed' });
       for (const ws of this.deviceSockets(id)) { try { ws.close(4003, 'removed'); } catch {} }
       this.sql.exec('DELETE FROM devices WHERE id = ?', id);
@@ -555,10 +553,8 @@ export class Session extends DurableObject {
     if (this.sql.exec('SELECT COUNT(*) AS n FROM photos').one().n >= MAX_PHOTOS) return json({ error: 'full' }, 409);
     const student = role === 'student', now = Date.now();
     if (student && this.sql.exec("SELECT COUNT(*) AS n FROM photos WHERE fromId = ? AND state = 'inbox'", from).one().n >= MAX_INBOX_PER_DEVICE) return json({ error: 'inbox-full' }, 409);
-    if (now - this.lastUpload < UPLOAD_GAP_MS) return json({ error: 'slow down' }, 429);
-    if (student && now - (this.lastByDevice.get(from) || 0) < STUDENT_UPLOAD_GAP_MS) return json({ error: 'slow down' }, 429);
-    this.lastUpload = now;
-    if (student) this.lastByDevice.set(from, now);
+    if (now - (this.lastByDevice.get(from) || 0) < (student ? STUDENT_UPLOAD_GAP_MS : UPLOAD_GAP_MS)) return json({ error: 'slow down' }, 429);
+    this.lastByDevice.set(from, now);
     const seq = student ? 0 : m.seq + 1;
     const photo = { id: newId(), seq, w: dim(req.headers.get('X-Width')), h: dim(req.headers.get('X-Height')), bytes: data.byteLength, at: now, from, name, state: student ? 'inbox' : 'reel' };
     this.ctx.storage.transactionSync(() => {
@@ -666,10 +662,6 @@ export class Session extends DurableObject {
       return;
     }
     if (a.role === 'host' && msg.t === 'pdf-beat') return this.pdfBeat(ws, msg);
-    if (a.role === 'host' && msg.t === 'shown' && typeof msg.id === 'string' && ID_RE.test(msg.id)) {
-      const p = this.photo(msg.id);
-      if (p) this.sendDevice(p.from, { t: 'photo-state', id: p.id, state: 'shown' });
-    }
   }
 
   async webSocketClose(ws, code) {
@@ -679,7 +671,7 @@ export class Session extends DurableObject {
       this.sendTo(this.screens().filter(w => w !== ws), { t: 'main', main: this.mainState(ws) });
     }
     try { ws.close(1000); } catch {}
-    if (a.authed && (a.role === 'device' || a.role === 'pen') && this.loadMeta() && this.loadMeta().ownerKey) {
+    if (a.authed && (a.role === 'device' || a.role === 'pen') && this.loadMeta()) {
       const d = this.device(a.id, ws);
       if (d && !d.online) this.send('host', { t: 'device', device: d });
     }
@@ -692,7 +684,7 @@ export class Session extends DurableObject {
     const m = this.loadMeta();
     if (!m) return;
     const now = Date.now();
-    if (now >= m.expiresAt || !m.ownerKey) { await this.wipe(m.ownerKey ? 'expiry' : 'wipe'); return; }
+    if (now >= m.expiresAt) { await this.wipe('expiry'); return; }
     let next = m.expiresAt;
     for (const ws of this.ctx.getWebSockets()) {
       const a = this.attached(ws);

@@ -21,6 +21,7 @@ async function go() {
   let r;
   try { r = await fetch('/auth/link/info?lid=' + encodeURIComponent(lid), { credentials: 'same-origin', cache: 'no-store' }); } catch { return set('error'); }
   if (r.status === 401) return set('signin');
+  fetch('/auth/touch', { method: 'POST', credentials: 'same-origin' }).catch(() => {});   // this phone is in use: 30 more days
   const s = await r.json().catch(() => ({}));
   if (s.status !== 'scanned') { sessionStorage.removeItem(KEY); return set(s.status === 'approved' ? 'done' : s.status === 'denied' ? 'cancelled' : 'expired'); }
   $('dev').textContent = s.dev || 'A computer';

@@ -14,7 +14,7 @@ const jpg = (p, c, w = 600, h = 400) => p.evaluate((c, w, h) => { const k = docu
 const at = (p, u, v) => p.evaluate((u, v) => { const f = document.querySelector('#paneA .frame').getBoundingClientRect(); return [f.left + u * f.width, f.top + v * f.height]; }, u, v);
 const draw = async (p, u, v, u2, v2, key = 'p') => { await p.keyboard.press('v'); await p.keyboard.press(key); await wait(80); const a = await at(p, u, v), b = await at(p, u2, v2); await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move(...b, { steps: 5 }); await p.mouse.up(); await wait(60); };
 const note = async (p, u, v, s) => { await p.keyboard.press('t'); await wait(100); await p.mouse.click(...await at(p, u, v)); await wait(120); await p.keyboard.type(s); await p.keyboard.press('Escape'); await wait(80); };
-const ink = async (p, sid, id) => ((await J(p, 'ink', sid)) || {})[id] || [];
+const ink = async (p, sid, id) => (await wait(350), (await J(p, 'ink', sid)) || {})[id] || [];   // marks reach storage up to 0.3 s after a change
 const sig = l => l.map(m => `${m.id}:${m.u}:${m.text || ''}:${!!m.h}`).sort().join('|');
 const same = async (a, b, sid, id, n) => !!(await until(async () => { const x = await ink(a, sid, id), y = await ink(b, sid, id); return x.length === n && sig(x) === sig(y); }, 6000));
 const start = async w => { const ck = await login(), t = await newPage(br, 1280, 800); await t.browserContext().setCookie(pptrCookie(ck)); await t.goto(U + '/'); await wait(500); await click(t, 'Start session', /^start session$/i);

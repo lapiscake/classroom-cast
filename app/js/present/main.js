@@ -1,7 +1,7 @@
 /* Cast presenter: sign-in → live session (auto-joins on a 2nd screen) → stage with reel, inbox, devices, pen, compare, blank, ZIP, end.
    See README.md. User-supplied names are only ever written with textContent. */
-import {LS_HOST, LS_PDFTIP, LS_THEME, MAX_PHOTOS, THEMES, camUrl, joinUrlText, watchUrl, uuid} from '../shared/proto.js';
-import {authMe, createSession, mySession, myDevices, forgetDevice, signOut, Host, DeviceHost, savedDevice, HttpError} from './api.js';
+import {LS_HOST, LS_PDFTIP, LS_THEME, MAX_PHOTOS, THEMES, timed, sendTime, api, camUrl, joinUrlText, watchUrl, uuid} from '../shared/proto.js';
+import {authMe, createSession, mySession, myDevices, forgetDevice, signOut, touch, Host, DeviceHost, savedDevice, HttpError} from './api.js';
 import {Conn} from './conn.js';
 import {InkStore, PEN_COLORS, HL_COLORS, HL_NAMES, SHAPES, SIZES} from './ink.js';
 import {Viewer, input} from './viewer.js';
@@ -12,9 +12,8 @@ import {buildLesson, readLesson, isLessonFile, cleanName, measure} from './lesso
 import {reorderable} from './reorder.js';
 import {renderGrid, clearGridImages, forgetGridImage, paintItem} from './grid.js';
 import {buildGuide} from './guide.js';
-import {fileToJpeg, isImageFile} from './image.js';
+import {fileToJpeg, isImageFile} from '../shared/image.js';
 import {openPdf, isPdfFile, parsePages, PDF_MAX_PAGES} from './pdf.js';
-import {api} from '../shared/proto.js';
 import {Caster, SCREEN_ID} from './watch.js';
 import {Sync} from './sync.js';
 import {initActivity, openActivity, closeActivity, activityOpen} from './activity.js';
@@ -112,6 +111,13 @@ function recentEnd() {
   return Date.now() - t < 10 * 60e3;
 }
 
+/* v1.14.6: the sign-in ends after 6 hours without use, so using Cast (a tap, a key, the wheel) says so, at most every 20 minutes */
+const TOUCH_EVERY = 20 * 60e3;
+let signedIn = false, touchedAt = 0, touching = null;
+function used() {
+  if (!signedIn || Date.now() - touchedAt < TOUCH_EVERY) return;
+  touchedAt = Date.now(); touching = touch();
+}
 /* signed in + live session → join it (resume, or a second screen); else Start */
 async function boot(msg = '', auto = false) {
   gate('busy', msg, auto);
@@ -120,6 +126,7 @@ async function boot(msg = '', auto = false) {
   try { me = await authMe(); } catch { return gate('retry', OFFLINE); }
   me_configured = me && me.configured;
   if (!me || !me.signedIn) return gate('signin', msg || (me && me.configured === false ? SIGNIN_MSG.notset : ''));
+  signedIn = true; used();
   const nm = me.name || me.email || ''; const ini = (nm.match(/\b\w/g) || ['?']).slice(0, 2).join('');
   $('whoName').textContent = nm; $('acctName').textContent = nm; $('acctEmail').textContent = me.email || ''; $('acctEmail').hidden = !me.name;
   $('whoAvatar').textContent = $('acctAvatar').textContent = ini;
@@ -167,6 +174,7 @@ $('startBtn').onclick = async () => {
   } finally { b.disabled = false; }
 };
 async function doSignOut() {
+  signedIn = false; await touching;   // an answer that arrives later would sign in again
   try { await signOut(); } catch {}
   leave(); boot('Signed out. The session keeps running until it is ended.');
 }
@@ -197,7 +205,9 @@ function enter(host, info, dev = false) {
   for (const b of loadBoards(host.sid)) S.photos.push({...b, board:true});
   sortAll();
   for (const d of info.devices || []) S.devices.set(d.id, d);
-  const last = lastCur(host.sid), at = S.photos.findIndex(p => p.id === last.id); S.idx = at >= 0 ? at : S.photos.length - 1;
+  const last = lastCur(host.sid), at = posOf(last.id); S.idx = at >= 0 ? at : S.photos.length - 1;
+  S.stripAt = '';
+  const now = S.photos[S.idx]; if (now && !now.board) host.photo(now.id).catch(() => {});   // the slide on screen downloads before the thumbnails
   $('gate').hidden = true; $('app').hidden = false; document.body.classList.remove('at-gate');
   $('stage').className = 'stage'; $('stage').innerHTML = '<div id="paneA"></div>';
   S.panes = [makePane($('paneA'))]; S.active = S.panes[0];
@@ -214,8 +224,25 @@ function enter(host, info, dev = false) {
   S.conn = new Conn(host.sid, () => dev ? {role:'pen', id:host.dev.deviceId, token:host.dev.token, by:SCREEN_ID} : {role:'host', key:host.key, by:SCREEN_ID, ...(S.linked ? {want:S.second ? 'pen' : 'main'} : {})}, {onMsg, onStatus, onTrouble:checkAlive});
   renderAll();
   if (S.idx >= 0) showIdx(S.idx);
-  tick(); wake(); initGuide();
+  tick(); wake(); initGuide(); stayAwake();
 }
+
+/* The projector must not go dark while the teacher talks. The browser drops the lock when the tab is hidden. */
+let screenLock = null;
+async function stayAwake() {
+  if (!S.host || screenLock || document.hidden || !navigator.wakeLock) return;
+  const mine = screenLock = {};
+  try {
+    const l = mine.l = await navigator.wakeLock.request('screen');
+    l.addEventListener('release', () => { if (screenLock === mine) screenLock = null; });
+    if (!S.host || screenLock !== mine) l.release().catch(() => {});
+  } catch { if (screenLock === mine) screenLock = null; }   // refused (battery saver): tried again at the next tap
+}
+/* marks are written to this browser a moment after each change (ink.js): do it now when the page may go away */
+const writeNow = () => { if (S.store) S.store.write(); };
+addEventListener('pagehide', writeNow); document.addEventListener('visibilitychange', () => { if (document.hidden) writeNow(); });
+function letSleep() { const s = screenLock; screenLock = null; if (s && s.l) s.l.release().catch(() => {}); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) stayAwake(); });
 
 /* ---------- v1.14: main screen and pen screens (see sync.js; the server decides who is main) ---------- */
 function setMain(main) {
@@ -254,7 +281,7 @@ const quietly = fn => { S.quiet = true; try { fn(); } finally { S.quiet = false;
 const remote = {
   board(b, isNew, live) {
     if (isNew) S.photos.push(b); else itemOf(b.id).bg = b.bg;
-    sortAll(); saveBoards(S.host.sid, S.photos.filter(x => x.board)); S.store.touch();
+    sortAll(); saveMyBoards(); S.store.touch();
     if (!isNew) { for (const p of S.panes) if (p.wanted === b.id) setPane(p, b.id); return; }
     if (S.second) { if (S.idx < 0) quietly(() => showIdx(0)); return; }
     if (live) { S.addDismissed = true; quietly(() => arrived(b.id)); }
@@ -270,7 +297,7 @@ const remote = {
     renderAll();
   },
   show(id) { if (!S.second && itemOf(id)) { S.addDismissed = true; quietly(() => showNow(id)); } },
-  cur(id) { if (Date.now() - S.enteredAt < 8000 && itemOf(id) && !marking()) quietly(() => showIdx(S.photos.findIndex(p => p.id === id))); },
+  cur(id) { if (Date.now() - S.enteredAt < 8000 && itemOf(id) && !marking()) quietly(() => showIdx(posOf(id))); },
 };
 
 /* Reel order is presenter-local (cast.order.<sid>): known ids keep their place, new items are appended by seq. */
@@ -283,7 +310,7 @@ function sortAll() {
   const rest = S.photos.filter(p => !pos.has(p.id)).sort((a, b) => a.seq - b.seq);
   S.photos = known.concat(rest);
   saveOrder();
-  if (cur) S.idx = S.photos.findIndex(p => p.id === cur);
+  if (cur) S.idx = posOf(cur);
   S.inbox.sort((a, b) => (a.at || 0) - (b.at || 0));
 }
 function saveOrder() {
@@ -293,12 +320,12 @@ function saveOrder() {
   S.store.touch();
 }
 function moveItem(id, k) {
-  const from = S.photos.findIndex(p => p.id === id); if (from < 0) return;
+  const from = posOf(id); if (from < 0) return;
   const cur = S.photos[S.idx] && S.photos[S.idx].id;
   const [it] = S.photos.splice(from, 1);
   S.photos.splice(Math.max(0, Math.min(S.photos.length, k)), 0, it);
   saveOrder(); S.sync.reordered();
-  S.idx = S.photos.findIndex(p => p.id === cur);
+  S.idx = posOf(cur);
   renderAll();
 }
 
@@ -312,12 +339,12 @@ async function checkAlive() {
 /* stop presenting here (session may live on) */
 function leave() {
   const host = S.host; if (!host) return null;
-  S.host = null;
+  S.host = null; letSleep();
   if (S.conn) S.conn.stop(); S.conn = null; setWatchState(null); dropPhoneJobs();
   host.forgetAll();
   for (const p of S.panes) p.destroy();
   S.panel = null; S.panes = []; S.active = null; S.photos = []; S.inbox = []; S.devices = new Map(); S.trusted = null; S.order = null; S.grid = false;
-  if (S.store) S.store.onSave = null; S.sync = null; S.second = S.dev = false; document.body.classList.remove('second', 'pen-dev');
+  if (S.store) { S.store.close(); S.store.onSave = null; } S.sync = null; S.second = S.dev = false; document.body.classList.remove('second', 'pen-dev');
   S.thumbs.clear(); S.inboxCards.clear(); S.tiles.clear(); clearGridImages();
   for (const id of ['strip', 'gridList', 'inboxList', 'qrBig', 'requests', 'devList', 'trustList']) $(id).textContent = '';
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
@@ -377,7 +404,7 @@ function onMsg(m) {
       if (S.idx < 0 && S.photos.length) showIdx(S.photos.length - 1);
       setWatchState(m.watch); caster.resync(); S.sync.hi();   // (re)connected: viewers may have missed something
       for (const x of m.pdfs || []) phonePdf(x);   // sent while this screen was away
-      renderAll(); tick(); resendShown();
+      retryPics(); renderAll(); tick();
       break;
     }
     case 'photo': if (m.cid && m.photo) seedPhoto(m.photo.id, m.cid); {
@@ -396,7 +423,7 @@ function onMsg(m) {
     }
     case 'inbox': {
       const p = m.photo; if (!p || S.inbox.some(x => x.id === p.id)) break;
-      S.inbox.push(p); sortAll(); S.host.photo(p.id).catch(() => {});
+      S.inbox.push(p); sortAll(); S.host.photo(p.id, true).catch(() => {});
       alertNew('inboxBtn');
       renderAll();
       break;
@@ -425,12 +452,12 @@ function onMsg(m) {
 
 function addReel(p) {
   S.photos.push(p);
-  S.host.photo(p.id).catch(() => {});   // prefetch
+  S.host.photo(p.id, true).catch(() => {});   // prefetch
 }
 
 /* a new teacher photo: show it unless annotating, comparing or blanked */
 function arrived(id) {
-  const i = S.photos.findIndex(p => p.id === id);
+  const i = posOf(id);
   if (pdfHold && S.photos[i] && S.photos[i].from === 'host') return pulse(id);   // later PDF pages: stay where we are
   if (S.mode === 'single' && !marking() && !S.blank && !S.grid) { S.add = false; showIdx(i); }
   else S.unseen.add(id);
@@ -440,29 +467,36 @@ function arrived(id) {
 function showNow(id) {
   if (S.mode !== 'single') exitCompare();
   S.blank = false; S.add = false; S.panel = S.panel === 'inbox' && S.inbox.length ? 'inbox' : null;
-  showIdx(S.photos.findIndex(p => p.id === id));
+  showIdx(posOf(id));
 }
 function pulse(id) { requestAnimationFrame(() => { const t = S.thumbs.get(id); if (t) { t.classList.remove('fresh'); void t.offsetWidth; t.classList.add('fresh'); } }); }
 
 function removePhoto(id) {
   const n = S.inbox.length; S.inbox = S.inbox.filter(p => p.id !== id);
   if (S.inbox.length !== n) { S.host.forget(id); return; }
-  const i = S.photos.findIndex(p => p.id === id); if (i < 0) return;
+  const i = posOf(id); if (i < 0) return;
   const curId = S.photos[S.idx] && S.photos[S.idx].id;
   const wasBoard = S.photos[i].board;
   S.photos.splice(i, 1); S.unseen.delete(id);
-  if (wasBoard) saveBoards(S.host.sid, S.photos.filter(x => x.board));
+  if (wasBoard) saveMyBoards();
   S.store.drop(id); S.host.forget(id); forgetGridImage(id); S.sel.delete(id); saveOrder();
   const t = S.thumbs.get(id); if (t) { t.remove(); S.thumbs.delete(id); }
   if (S.mode !== 'single' && S.pick.includes(id)) exitCompare();
   if (curId === id) { S.idx = Math.min(Math.max(0, i - 1), S.photos.length - 1); if (S.idx >= 0) showIdx(S.idx); else S.panes[0].clear(); }
-  else S.idx = S.photos.findIndex(p => p.id === curId);
+  else S.idx = posOf(curId);
+}
+
+/* connected again: small pictures that could not be loaded get another try */
+function retryPics() {
+  for (const m of [S.thumbs, S.inboxCards]) for (const t of m.values()) if (t.classList.contains('broken')) t.fill();
+  for (const t of S.tiles.values()) if (t.querySelector('canvas').classList.contains('broken')) t.dataset.sig = '';
 }
 
 /* ---------- showing photos ---------- */
 async function load(pane, id) {
-  const item = S.photos.find(p => p.id === id);
-  try { const {url} = await (item && item.board ? bgImage(item.bg) : S.host.photo(id)); if (S.host && pane.wanted === id) await pane.show(id, url); }
+  const item = itemOf(id);
+  try { const {url} = await (item && item.board ? bgImage(item.bg) : S.host.photo(id)); if (S.host && pane.wanted === id) await pane.show(id, url);
+    const t = S.thumbs.get(id); if (t && t.classList.contains('broken')) t.fill(); }
   catch { if (pane.wanted === id) { await pane.show(id, null); pane.message('Could not load this photo'); } }
   if (S.host && S.panes.includes(pane) && pane.id === id) renderButtons();   // pane.id changes only now: Undo, Redo and Hide marks belong to this slide
 }
@@ -480,12 +514,11 @@ function showIdx(i) {
   renderAll();
 }
 
-const itemOf = id => S.photos.find(p => p.id === id);
-function onShown(id) { const it = itemOf(id); if (!S.second && !S.blank && S.conn && !(it && it.board)) S.conn.send({t:'shown', id}); }
-function resendShown() { if (!S.blank) for (const p of S.panes) if (p.id && p.iw) onShown(p.id); }
+const itemOf = id => S.photos.find(p => p.id === id), posOf = id => S.photos.findIndex(p => p.id === id);
+const saveMyBoards = () => saveBoards(S.host.sid, S.photos.filter(x => x.board));
 
 function makePane(el) {
-  const v = new Viewer(el, {store:S.store, views:S.views, onView:() => { document.body.classList.toggle('mm-on', S.panes.some(p => !p.mini.hidden)); caster.moved(); }, onLaser:(id, p) => caster.laser(id, p), wheelMode:() => S.wheel, paintMini:(c, id) => { const it = itemOf(id); if (it) paintItem(c, it, S.host, S.store, true); }, onShown, onFocus:p => { S.active = p; markActive(); }, onTap:toggleChrome, onInk:() => { renderStrip(); renderButtons(); }});
+  const v = new Viewer(el, {store:S.store, views:S.views, onView:() => { document.body.classList.toggle('mm-on', S.panes.some(p => !p.mini.hidden)); caster.moved(); }, onLaser:(id, p) => caster.laser(id, p), wheelMode:() => S.wheel, paintMini:(c, id) => { const it = itemOf(id); if (it) paintItem(c, it, S.host, S.store, true); }, onFocus:p => { S.active = p; markActive(); }, onTap:toggleChrome, onInk:() => { renderStrip(); renderButtons(); }});
   v.setTool(inkOn() ? S.tool : null);
   return v;
 }
@@ -512,7 +545,8 @@ function renderStrip() {
       else {
         const img = document.createElement('img'); img.alt = ''; img.decoding = 'async'; img.draggable = false;
         el.append(img, n, nm);
-        S.host.thumb(p.id).then(x => { img.src = x.url; }, () => el.classList.add('broken'));
+        const host = S.host, t = el;
+        t.fill = () => host.thumb(p.id).then(x => { img.src = x.url; t.classList.remove('broken'); }, () => t.classList.add('broken')); t.fill();
       }
       el.onclick = () => thumbClick(p.id);
       S.thumbs.set(p.id, el);
@@ -533,7 +567,8 @@ function renderStrip() {
     el.classList.toggle('unseen', S.unseen.has(p.id));
     el.classList.toggle('inked', S.store.has(p.id));
   });
-  const c = S.thumbs.get(cur); if (c && !c.matches(':hover')) c.scrollIntoView({block:'nearest', inline:'nearest'});
+  const c = S.thumbs.get(cur), at = c && c.offsetParent ? `${cur} ${posOf(cur)}` : '';   // only when the slide changed or moved, or the strip came back: never while the teacher scrolls it
+  if (at !== S.stripAt) { S.stripAt = at; if (at && !c.matches(':hover')) c.scrollIntoView({block:'nearest', inline:'nearest'}); }
 }
 
 function renderInfo() {
@@ -620,7 +655,6 @@ function renderButtons() {
   $('penBtn').setAttribute('aria-pressed', inkOn());
   $('toolHand').setAttribute('aria-pressed', !inkOn());
   $('viewBtn').setAttribute('aria-expanded', S.viewOpen); $('viewPop').hidden = !S.viewOpen;
-  $('viewPop').querySelector('[data-view=fs]').setAttribute('aria-pressed', !!fsEl());
   $('cmpBtn').setAttribute('aria-pressed', S.mode !== 'single');
   const mid = S.active && S.active.id, off = !!mid && S.store.hidden(mid), mb = $('marksBtn'), ml = off ? 'Show marks' : 'Hide marks';
   mb.hidden = !mid || S.grid || !S.store.has(mid); mb.setAttribute('aria-pressed', off); mb.querySelector('span').textContent = ml; mb.setAttribute('aria-label', ml);
@@ -630,7 +664,8 @@ function renderButtons() {
   $('blank').hidden = !S.blank;
   document.body.classList.toggle('fs', !!fsEl());
   const fsl = fsEl() ? 'Minimise' : 'Maximise';
-  $('fsBtn').hidden = !canFs; $('fsBtn').title = fsl + ' (F)'; $('fsBtn').setAttribute('aria-label', fsl); $('fsBtn').querySelector('span').textContent = fsl;
+  $('fsBtn').hidden = !canFs;
+  for (const b of [$('fsBtn'), $('viewPop').querySelector('[data-view=fs]')]) { b.title = fsl + ' (F)'; b.setAttribute('aria-label', fsl); b.querySelector('span').textContent = fsl; }
   document.body.classList.toggle('strip-off', S.stripOff);
   const st = $('stripToggle'), lbl = S.stripOff ? 'Show thumbnails' : 'Hide thumbnails';
   st.hidden = !n || S.grid; st.setAttribute('aria-label', lbl); st.title = lbl; st.setAttribute('aria-expanded', !S.stripOff);
@@ -789,7 +824,7 @@ const reqActs = {
 };
 const devActs = {
   async kick(d) {
-    if (!await ask(`Remove ${d.name}?`, 'The device is disconnected from this session. Its photos stay.', 'Remove')) return;
+    if (!await ask(`Remove ${d.name}?`, 'The device is disconnected from this session. Its photos stay.' + (d.role === 'teacher' ? ' If it is remembered, it joins your next session again. To stop that too, tap Forget in Devices.' : ''), 'Remove')) return;
     try { await S.host.kick(d.id); S.devices.delete(d.id); renderAll(); } catch { toast('Couldn’t remove the device.'); }
   },
   async forget(d) {
@@ -830,12 +865,12 @@ $('inboxAll').onclick = async () => { for (const p of S.inbox.slice()) await inb
 /* ---------- actions: stage ---------- */
 function step(d) {
   if (!S.photos.length) return;
-  if (S.mode === 'compare') { const i = S.photos.findIndex(p => p.id === S.active.wanted); showIdx(i + d); }
+  if (S.mode === 'compare') { const i = posOf(S.active.wanted); showIdx(i + d); }
   else showIdx(S.idx + d);
 }
 
 function thumbClick(id) {
-  const i = S.photos.findIndex(p => p.id === id);
+  const i = posOf(id);
   if (S.mode === 'pick') {
     const j = S.pick.indexOf(id);
     if (j >= 0) S.pick.splice(j, 1); else S.pick.push(id);
@@ -856,7 +891,6 @@ function toggleAdd() {
 function toggleBlank() {
   S.blank = !S.blank;
   renderAll();
-  if (!S.blank) resendShown();
 }
 
 const canFs = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);   // not on iPhone
@@ -877,8 +911,9 @@ function rotate() {
   renderButtons();
 }
 
-function resetZoom() { for (const p of S.panes) p.fit('fit'); S.viewOpen = false; renderButtons(); }
-function fitTo(how) { if (how === 'fit') return resetZoom(); if (S.active) S.active.fit(how); S.viewOpen = false; renderButtons(); }
+/* the View bar stays open while sizes are tried; a click elsewhere closes it */
+function resetZoom() { for (const p of S.panes) p.fit('fit'); renderButtons(); }
+function fitTo(how) { if (how === 'fit') return resetZoom(); if (S.active) S.active.fit(how); renderButtons(); }
 for (const b of document.querySelectorAll('#viewPop [data-fit]')) b.onclick = () => fitTo(b.dataset.fit);
 $('viewPop').querySelector('[data-view=rotate]').onclick = () => rotate();   // stays open: rotate again
 $('viewPop').querySelector('[data-view=fs]').onclick = () => { S.viewOpen = false; toggleFullscreen(); renderButtons(); };
@@ -951,7 +986,7 @@ function exitCompare() {
     const keep = S.active && S.active.wanted;
     while (S.panes.length > 1) S.panes.pop().destroy();
     $('stage').classList.remove('compare'); S.active = S.panes[0]; markActive();
-    const i = S.photos.findIndex(p => p.id === keep);
+    const i = posOf(keep);
     S.pick = []; if (i >= 0) { showIdx(i); return; }
     if (S.photos.length) showIdx(S.photos.length - 1);
   }
@@ -1065,7 +1100,7 @@ function newBoard() {
   const maxSeq = S.photos.reduce((m, p) => Math.max(m, p.seq || 0), 0);
   const b = {id:newBoardId(), bg:defaultBg(S.host.sid), at:Date.now(), seq:maxSeq + 1, board:true};
   S.photos.splice(S.idx + 1, 0, b); saveOrder();   // right after the current item
-  saveBoards(S.host.sid, S.photos.filter(x => x.board)); S.sync.reordered();
+  saveMyBoards(); S.sync.reordered();
   S.add = false; S.addDismissed = true; S.blank = false;   // a board needs no phone: uncover it
   showIdx(S.photos.indexOf(b));
   setPen(true);
@@ -1078,7 +1113,7 @@ function setBoardBg(id) {
     S.store.remap(it.id, from, to);
     const k = from.indexOf(S.penColor); if (k >= 0) { S.penColor = to[k]; savePen(); }
   }
-  it.bg = id; S.store.touch(); S.sync.flush(); S.bgOpen = false; rememberBg(S.host.sid, id); saveBoards(S.host.sid, S.photos.filter(x => x.board));
+  it.bg = id; S.store.touch(); S.sync.flush(); S.bgOpen = false; rememberBg(S.host.sid, id); saveMyBoards();
   for (const p of S.panes) if (p.wanted === it.id) setPane(p, it.id);
   renderAll();
 }
@@ -1124,7 +1159,7 @@ const gridActs = {
   open(id) {
     closeGrid();
     if (S.mode !== 'single') exitCompare();
-    showIdx(S.photos.findIndex(p => p.id === id));
+    showIdx(posOf(id));
   },
   toggle(id) { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); renderAll(); },
   del(id) { deleteItems([id]); },
@@ -1291,13 +1326,25 @@ $('watchStop').onclick = async () => { if (await postWatch({on:false})) toast('W
 const uploading = new Map();   // capture id → blob on its way up; the server's echo can arrive before the answer
 const seedPhoto = (id, cid) => { const b = uploading.get(cid); if (b && S.host) S.host.seed(id, b); };
 const hostUpload = async j => { uploading.set(j.cid, j.blob); try { const p = await hostSend(j); if (p) seedPhoto(p.id, j.cid); return p; } finally { uploading.delete(j.cid); } };
+const UP_GAP = 320; let lastUp = 0;   // the server takes one picture per 300 ms from here: waiting costs less than sending it twice
 const hostSend = async (j) => {
   for (let tries = 0; ; tries++) {
-    const r = await fetch(api(S.host.sid) + '/photos', {method:'POST', body:j.blob, headers:{...S.host.hdr, 'Content-Type':'image/jpeg', 'X-Capture-Id':j.cid, 'X-Width':String(j.w), 'X-Height':String(j.h), ...(j.quiet ? {'X-Quiet':'1'} : {})}});
-    if (r.status === 429 && tries < 24) { await new Promise(ok => setTimeout(ok, 120)); continue; }
+    const early = lastUp + UP_GAP - Date.now(); if (early > 0) await pause(early);
+    const r = await timed(sendTime(j.blob.size), signal => fetch(api(S.host.sid) + '/photos', {signal, method:'POST', body:j.blob, headers:{...S.host.hdr, 'Content-Type':'image/jpeg', 'X-Capture-Id':j.cid, 'X-Width':String(j.w), 'X-Height':String(j.h), ...(j.quiet ? {'X-Quiet':'1'} : {})}}));
+    if (r.status === 429 && tries < 24) { await pause(UP_GAP); continue; }
+    lastUp = Date.now();
     let body = null; try { body = await r.json(); } catch {}
     if (!r.ok) throw new HttpError(r.status, body);
     return body && body.photo;
+  }
+};
+/* same capture id on a retry: the server never stores a picture twice */
+const uploadRetry = async j => {
+  const host = S.host;
+  for (let tries = 0; ; tries++) {
+    if (!host || S.host !== host) throw new Error('left');
+    try { return await hostUpload(j); }
+    catch (e) { if (S.host !== host || tries >= 2 || (e instanceof HttpError && e.status < 500)) throw e; await pause(1500); }
   }
 };
 const pause = ms => new Promise(ok => setTimeout(ok, ms));
@@ -1333,7 +1380,7 @@ function askPages(name, total, max) {
 const TOUCH = /iPad|iPhone|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);   // an iPad says it is a Mac
 const TOUCH_WAIT = 5000;
 let lastUse = Date.now();
-for (const t of ['pointerdown', 'keydown', 'wheel']) addEventListener(t, () => { lastUse = Date.now(); }, {capture:true, passive:true});
+for (const t of ['pointerdown', 'keydown', 'wheel']) addEventListener(t, () => { lastUse = Date.now(); used(); if (t !== 'wheel') stayAwake(); }, {capture:true, passive:true});
 function claimWait() {
   if (TOUCH) return TOUCH_WAIT;
   const idle = Math.max(0, Date.now() - lastUse) / 60e3;   // minutes
@@ -1408,10 +1455,7 @@ async function addPdf(file, from = null) {
         const j = {...await next, cid:from ? `${from.id}-p${n}` : uuid(), quiet:done > 0};
         if (i + 1 < list.length) next = draw(list[i + 1]);   // draw the next page while this one uploads
         if (pdfStop || gone() || S.host !== host) break;
-        for (let tries = 0; ; tries++) {   // same cid on retry: the server never stores a page twice
-          try { photo = await hostUpload(j); break; }
-          catch (e) { if (tries >= 2 || (e instanceof HttpError && e.status < 500)) throw e; await pause(1500); }
-        }
+        photo = await uploadRetry(j);
       } catch (e) {
         if (S.host !== host) break;
         const err = e && e.body && e.body.error;
@@ -1449,21 +1493,16 @@ async function openLesson(file) {
       if (it.bg) {
         id = newBoardId(); store.put(id, it);
         S.photos.push({id, bg:it.bg, at:Date.now(), seq:S.photos.reduce((m, p) => Math.max(m, p.seq || 0), 0) + 1, board:true});
-        saveOrder(); saveBoards(host.sid, S.photos.filter(x => x.board)); S.sync.reordered();
+        saveOrder(); saveMyBoards(); S.sync.reordered();
       } else {
         let size; try { size = await measure(it.blob); } catch { bad++; continue; }
         const j = {blob:it.blob, ...size, cid:uuid(), quiet:true}; let photo;
-        try {
-          for (let tries = 0; ; tries++) {
-            try { photo = await hostUpload(j); break; }
-            catch (e) { if (S.host !== host || tries >= 2 || (e instanceof HttpError && e.status < 500)) throw e; await pause(1500); }
-          }
-        } catch { failed = true; break; }
+        try { photo = await uploadRetry(j); } catch { failed = true; break; }
         if (S.host !== host) return;
         id = photo.id; store.put(id, it); onMsg({t:'photo', photo, mine:true}); repaint(id);
         for (const p of S.panes) if (p.id === id && p.r !== store.rotation(id)) p.setRotation(store.rotation(id));   // already on screen: the echo was faster
       }
-      if (!done++) { uncover(); if (S.mode === 'single' && !marking() && !S.blank && !S.grid) showIdx(S.photos.findIndex(p => p.id === id)); }
+      if (!done++) { uncover(); if (S.mode === 'single' && !marking() && !S.blank && !S.grid) showIdx(posOf(id)); }
       renderAll();
     }
     if (S.host !== host) return;
@@ -1498,18 +1537,19 @@ async function addImages(files) {
       if (isLessonFile(f)) { await openLesson(f); continue; }
       const total = done + addQueue.length + 1;
       if (total > 1) toast(`Adding ${total} images… ${done + 1} / ${total}`, 0);
-      if (!isImageFile(f)) { toast(`Can’t open ${short(f.name)}`); await new Promise(ok => setTimeout(ok, 1200)); continue; }
-      let j; try { j = await fileToJpeg(f); } catch { toast(`Can’t open ${short(f.name)}`); await new Promise(ok => setTimeout(ok, 1200)); continue; }
+      if (!isImageFile(f)) { toast(`Can’t open ${short(f.name)}`); await pause(1200); continue; }
+      let j; try { j = await fileToJpeg(f); } catch { toast(`Can’t open ${short(f.name)}`); await pause(1200); continue; }
       j.cid = uuid();
       try {
-        const photo = await hostUpload(j);
+        const photo = await uploadRetry(j);
         if (photo && S.host) { uncover(); onMsg({t:'photo', photo, mine:true}); }   // shows now, like a teacher-phone photo (the WS echo is deduped)
         done++;
       } catch (e) {
+        if (!S.host) { addQueue.length = 0; break; }
         const err = e && e.body && e.body.error;
         toast(err === 'full' ? 'The session is full (120 photos)' : err === 'too-large' ? `${short(f.name)} is too large` : `Couldn’t add ${short(f.name)}`);
         if (err === 'full') { addQueue.length = 0; break; }
-        await new Promise(ok => setTimeout(ok, 1200));
+        await pause(1200);
       }
     }
     if (done > 1) toast(`Added ${done} images`);
@@ -1612,7 +1652,7 @@ $('newPill').onclick = () => {
 
 /* Key bindings — also the source of the Guide's shortcut table. */
 const curId = () => (S.mode === 'compare' ? S.active && S.active.wanted : S.photos[S.idx] && S.photos[S.idx].id);
-function nudge(d) { const id = curId(), i = S.photos.findIndex(p => p.id === id); if (i >= 0) moveItem(id, i + d); }
+function nudge(d) { const id = curId(), i = posOf(id); if (i >= 0) moveItem(id, i + d); }
 function escape() {   // top-most first: popovers → panels → Guide → full-screen views → tools
   if (S.viewOpen || S.dockOpen || S.shapeOpen || S.bgOpen) { S.viewOpen = S.dockOpen = S.shapeOpen = S.bgOpen = false; renderButtons(); }
   else if (S.panel) { S.panel = null; renderAll(); }
@@ -1627,7 +1667,7 @@ function escape() {   // top-most first: popovers → panels → Guide → full-
   else if (S.blank) toggleBlank();
 }
 const KEYS = [
-  {keys:['ArrowLeft', 'ArrowRight'], show:'← →', what:'Previous / next item', fn:k => step(k === 'ArrowLeft' ? -1 : 1)},
+  {keys:['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'], show:'← → PgUp PgDn', what:'Previous / next item (a presentation clicker works too)', fn:k => step(k === 'ArrowLeft' || k === 'PageUp' ? -1 : 1)},
   {keys:['Alt+ArrowLeft', 'Alt+ArrowRight'], show:'Alt+← Alt+→', what:'Move the current item earlier / later', fn:k => nudge(k.endsWith('Left') ? -1 : 1)},
   {keys:['g'], show:'G', what:'Grid view (G or Esc to go back)', fn:toggleGrid},
   {keys:['v'], show:'V', what:'Hand: move and zoom, no ink', fn:() => setTool({mode:'hand'})},
@@ -1671,6 +1711,7 @@ document.addEventListener('keydown', e => {
   let name = e.shiftKey && (k === 'h' || k === 'r') ? 'Shift+' + k : e.shiftKey && k.startsWith('Arrow') ? 'Shift+' + k : k;
   if (e.metaKey || e.ctrlKey) { if (k === 'z') name = e.shiftKey ? 'Mod+Shift+z' : 'Mod+z'; else if (k === 'y') name = 'Mod+y'; else return; if (!S.pen) return; }
   else if (e.altKey) { if (k !== 'ArrowLeft' && k !== 'ArrowRight') return; name = 'Alt+' + k; }
+  if (k.startsWith('Page') && (S.grid || e.target.closest('#guide, #drawer, #inboxTray, #menu, #moreMenu'))) return;   // there these keys scroll
   const fn = KEYMAP.get(name);
   if (!fn || (S.second && ['q', 'i', 'd', 'b', '.', 's', 'c'].includes(name))) return;   // for the main screen
   if (S.grid && (k === 'ArrowLeft' || k === 'ArrowRight') && !e.altKey) {   // in the grid, arrows move the outline

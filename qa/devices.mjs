@@ -70,8 +70,6 @@ r = await photoAction(T.sid, T.hostKey, p2?.id, 'show'); ok(r.status < 300, 'act
 const ph2 = await host.next(m => m.t === 'photo' && m.photo?.id === p2?.id, 3000);
 ok(ph2 && ph2.show === true && ph2.photo.state === 'reel', 'show -> host {t:photo, show:true}');
 ok((await anaSock.next(m => m.t === 'photo-state' && m.id === p2?.id && m.state === 'reel', 3000)), 'device gets photo-state reel for show');
-host.send({ t: 'shown', id: p2?.id });
-ok((await anaSock.next(m => m.t === 'photo-state' && m.id === p2?.id && m.state === 'shown', 3000)), 'host shown -> device photo-state shown');
 // discard
 await wait(STUDENT_GAP_MS + 100);
 const p3 = (await upload(T.sid, jpeg(0, 'ana3'), { dev: ana })).json?.photo;

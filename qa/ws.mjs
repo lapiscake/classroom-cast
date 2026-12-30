@@ -1,5 +1,5 @@
 // WebSocket contract (v0.2): host state (devices, code, joinOpen), device state/status, device events, photo/inbox broadcast,
-// shown -> photo-state relay, ping/pong, deleted, settings, ended.
+// ping/pong, deleted, settings, ended.
 import { ok, req, api, newTeacher, upload, endSession, jpeg, wait, sock, join, setRole, photoAction, devHello } from './lib.mjs';
 
 const s = await newTeacher();
@@ -45,8 +45,6 @@ ok(r.status < 300, 'POST photos/:id {action:show} ok (' + r.status + ')');
 const sh = await h1.next(m => m.t === 'photo' && m.photo?.id === p?.id, 3000);
 ok(sh && sh.show === true && sh.photo.state === 'reel' && sh.photo.seq >= 1, 'hosts get {t:photo, show:true} with state reel, seq assigned');
 ok((await d1.next(m => m.t === 'photo-state' && m.id === p?.id, 3000))?.state === 'reel', 'device gets photo-state reel');
-h1.send({ t: 'shown', id: p?.id });
-ok((await d1.next(m => m.t === 'photo-state' && m.id === p?.id, 3000))?.state === 'shown', 'host {t:shown} -> device photo-state shown');
 
 // ping/pong
 h1.send({ t: 'ping' });

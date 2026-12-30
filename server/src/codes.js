@@ -1,9 +1,9 @@
-/* CODES DO (single instance 'codes'): 6-char join code -> sid. Lookups rate-limited per IP (20/min).
+/* CODES DO (single instance 'codes'): 6-digit join code -> sid. Lookups rate-limited per IP (20/min).
    v1.5: also holds phone sign-in requests ('l:'+lid, 2 min, see auth.js /auth/link/*); an alarm deletes expired ones. */
 import { DurableObject } from 'cloudflare:workers';
 
-export const CODE_ALPHABET = '0123456789', CODE_LEN = 6;   // v0.3: 6 digits, leading zeros allowed (always a string)
-export const CODE_RE = /^(?:[0-9]{6}|[ACDEFHJKMNPRTUVWXY3479]{6})$/;   // legacy letter codes still resolve until those sessions expire
+const CODE_LEN = 6;   // digits; leading zeros allowed (always a string)
+export const CODE_RE = /^[0-9]{6}$/;
 const WATCH_PER_MIN = 300, WATCH_MISS_PER_MIN = 30;   // a class typing the watch code behind one IP; wrong codes are capped tighter
 const PER_MIN = 20, LINK_PER_MIN = 60;   // a school behind one IP: many sign-in screens, each asks every 2 min
 

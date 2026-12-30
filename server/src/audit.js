@@ -97,8 +97,6 @@ export class Audit extends DurableObject {
     const events = this.sql.exec(q, ...args).toArray().map(r => ({ ...r, d: r.d ? JSON.parse(r.d) : null }));
     return { now, since, events, users, totals, more: events.length === limit };
   }
-
-  wipeQa() { this.sql.exec(`DELETE FROM ev WHERE ${QA}`); this.sql.exec(`DELETE FROM users WHERE ${QA}`); }
 }
 
 export { audit, where, shortSid };

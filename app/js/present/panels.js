@@ -2,6 +2,7 @@
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const btn = (text, cls, label, fn) => { const b = el('button', cls || 'btn', text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.onclick = fn; return b; };
+const setText = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 export const ROLE_LABEL = {pending:'Waiting', student:'Student', teacher:'My phone or iPad', denied:'Denied'};
 
 function ago(ms) {
@@ -13,27 +14,38 @@ function ago(ms) {
 }
 
 /* ---------- join requests (top-right stack, non-blocking) ---------- */
+/* Cards are kept between renders: an unticked Remember stays unticked, and a tap is never lost to a redraw. */
 export function renderRequests(box, devices, act, nameOf = d => d.name, phoneFirst = false) {   // phoneFirst: no My phone yet → it is the primary button
-  const pend = [...devices.values()].filter(d => d.role === 'pending').sort((a, b) => (a.at || 0) - (b.at || 0));
-  box.textContent = '';
-  if (pend.length > 2) box.append(btn(`Allow all ${pend.length} as students`, 'btn all', 'Allow all as students', () => act.allStudents(pend)));
-  for (const d of pend.slice(0, 3)) {
-    const nm = nameOf(d);
-    const card = el('div', 'req'); card.setAttribute('role', 'group'); card.setAttribute('aria-label', `Join request from ${nm}`);
-    const t = el('p', 'req-text'); t.append(el('strong', null, nm), document.createTextNode(' wants to join'));
-    const row = el('div', 'req-row');
-    const rem = el('label', 'remember'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = true;
-    cb.setAttribute('aria-label', `Remember ${nm}'s phone`);
-    rem.append(cb, document.createTextNode(' Remember'));
-    row.append(
-      btn('Student', phoneFirst ? 'btn' : 'btn primary', `Allow ${nm} as student`, () => act.role(d, 'student')),
-      btn('My phone or iPad', phoneFirst ? 'btn primary' : 'btn', `Allow ${nm} as my phone or iPad`, () => act.role(d, 'teacher', cb.checked)),
-      btn('Deny', 'btn ghost', `Deny ${nm}`, () => act.role(d, 'denied')),
-    );
-    card.append(t, row, rem);
-    box.append(card);
+  const pend = [...devices.values()].filter(d => d.role === 'pending').sort((a, b) => (a.at || 0) - (b.at || 0)), top = pend.slice(0, 3);
+  const cards = box.cards || (box.cards = new Map()), want = new Set(top.map(d => d.id)), show = [];
+  for (const [id, c] of cards) if (!want.has(id) || !c.isConnected) { c.remove(); cards.delete(id); }
+  if (pend.length > 2) {
+    const all = box.all || (box.all = btn('', 'btn all', 'Allow all as students', () => box.act.allStudents(box.pend)));
+    box.act = act; box.pend = pend; setText(all, `Allow all ${pend.length} as students`); show.push(all);
   }
-  if (pend.length > 3) box.append(el('p', 'req-more', `+ ${pend.length - 3} more waiting`));
+  for (const d of top) {
+    const nm = nameOf(d);
+    let c = cards.get(d.id);
+    if (!c) {
+      c = el('div', 'req'); c.setAttribute('role', 'group');
+      const t = el('p', 'req-text'); c.who = el('strong'); t.append(c.who, document.createTextNode(' wants to join'));
+      const row = el('div', 'req-row'), rem = el('label', 'remember'), cb = c.cb = el('input'); cb.type = 'checkbox'; cb.checked = true;
+      rem.append(cb, document.createTextNode(' Remember'));
+      c.student = btn('Student', 'btn', null, () => act.role(d, 'student'));
+      c.mine = btn('My phone or iPad', 'btn', null, () => act.role(d, 'teacher', cb.checked));
+      c.deny = btn('Deny', 'btn ghost', null, () => act.role(d, 'denied'));
+      row.append(c.student, c.mine, c.deny); c.append(t, row, rem);
+      cards.set(d.id, c);
+    }
+    setText(c.who, nm);
+    c.setAttribute('aria-label', `Join request from ${nm}`); c.cb.setAttribute('aria-label', `Remember ${nm}'s phone`);
+    c.student.setAttribute('aria-label', `Allow ${nm} as student`); c.mine.setAttribute('aria-label', `Allow ${nm} as my phone or iPad`); c.deny.setAttribute('aria-label', `Deny ${nm}`);
+    c.student.classList.toggle('primary', !phoneFirst); c.mine.classList.toggle('primary', phoneFirst);
+    show.push(c);
+  }
+  if (pend.length > 3) { const more = box.more || (box.more = el('p', 'req-more')); setText(more, `+ ${pend.length - 3} more waiting`); show.push(more); }
+  for (const c of [...box.children]) if (!show.includes(c)) c.remove();
+  show.forEach((c, i) => { if (box.children[i] !== c) box.insertBefore(c, box.children[i] || null); });
   document.body.classList.toggle('has-req', pend.length > 0);
 }
 
@@ -74,7 +86,7 @@ export function renderInbox(list, inbox, host, act, cards, nameOf = p => p.name)
       const who = nameOf(p) || 'a student';
       c = el('li', 'inbox-card'); c.setAttribute('aria-label', `Photo from ${who}`);
       const img = el('img'); img.alt = ''; img.draggable = false; img.decoding = 'async';
-      host.thumb(p.id).then(x => { img.src = x.url; }, () => c.classList.add('broken'));
+      c.fill = () => host.thumb(p.id).then(x => { img.src = x.url; c.classList.remove('broken'); }, () => c.classList.add('broken')); c.fill();
       const pic = btn('', 'inbox-pic', null, () => act.show(p)); pic.append(img); pic.tabIndex = -1; pic.setAttribute('aria-hidden', 'true');
       const row = el('div', 'inbox-row');
       row.append(

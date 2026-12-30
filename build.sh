@@ -17,6 +17,8 @@ for p in present capture link watch; do
   "$E" app/js/$p/main.js --bundle --format=iife --minify --log-level=warning --define:APP_VERSION="\"$V\"" --define:PDF_BASE="\"$PB\"" --outfile="dist/assets/$p.$V.js"
   "$E" app/css/$p.css --bundle --minify --log-level=warning --outfile="dist/assets/$p.$V.css"
 done
+# The versions deployed before this one (deploy.sh keeps them): a page loaded while an update is going out still finds its files
+for d in .deployed/*/; do [ -d "$d" ] && [ "$d" != ".deployed/$V/" ] && cp "$d"* dist/assets/; done || true
 rw() { sed -e "s#href=\"css/$2.css\"#href=\"/assets/$2.$V.css\"#" -e "s#<script type=\"module\" src=\"js/$2/main.js\"></script>#<script defer src=\"/assets/$2.$V.js\"></script>#" "app/$1" > "dist/$1"
        grep -q "$2.$V.js" "dist/$1" && grep -q "$2.$V.css" "dist/$1" || { echo "build.sh: could not rewrite $1"; exit 1; }; }
 rw index.html present

@@ -101,7 +101,7 @@ try {
     ok(n > 0 && n <= 13, `Advanced: at most 13 visible toolbar buttons (excl. Prev/Next, incl. Add image) at 1366x768 (${n})`);
     await shot(t, 'v04-toolbar');
     await click(t, 'View button', /^view$/i, []); await wait(300);
-    for (const [label, re] of [['Rotate', /rotate/i], ['Fit', /^fit$/i], ['Fit width', /^(fit )?width$/i], ['Fit height', /^(fit )?height$/i], ['Full screen', /full ?screen/i]])
+    for (const [label, re] of [['Fit', /^fit$/i], ['Fit width', /^(fit )?width$/i], ['Fit height', /^(fit )?height$/i], ['100%', /^(actual size|100%)$/i]])
       ok(!!(await visibleBtn(t, label, re)), `View popover has "${label}"`);
     await shot(t, 'v04-view-popover');
     await t.keyboard.press('Escape'); await wait(300);

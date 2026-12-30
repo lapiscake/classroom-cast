@@ -1,9 +1,9 @@
 /* Cast — phone / student capture page (/c#<sid>, /j, /j/<code>). See README.md (photo library only, no camera). */
 import {
   api, LS_DEV, LS_PDFTIP, LS_TRUST, LS_NAME, CODE_ALPHABET, CODE_LEN, NAME_MAX,
-  STUDENT_UPLOAD_GAP_MS, PHONE_PDF_MAX, PDF_PART, uuid, deviceAuth, LS_HOST, wipeDrawings,
+  STUDENT_UPLOAD_GAP_MS, timed, sendTime, PHONE_PDF_MAX, PDF_PART, uuid, deviceAuth, LS_HOST, wipeDrawings,
 } from '../shared/proto.js';
-import { encode, fileToCanvas, thumbUrl } from './image.js';
+import { canvasToJpeg, fileToCanvas, thumbUrl } from '../shared/image.js';
 import { UploadQueue } from './queue.js';
 import { DeviceSocket } from './socket.js';
 import { store } from './store.js';
@@ -12,7 +12,7 @@ const $ = id => document.getElementById(id);
 const el = {
   app: $('app'), dot: $('dot'), who: $('who'), count: $('count'),
   strip: $('strip'), choose: $('choose'), undo: $('undo'), debug: $('debug'),
-  pickGal: $('pick-gallery'), choosePdf: $('choose-pdf'), annotate: $('annotate'), pickPdf: $('pick-pdf'), hint: $('ready-hint'),
+  pickGal: $('pick-gallery'), choosePdf: $('choose-pdf'), annotate: $('annotate'), pickPdf: $('pick-pdf'), hint: $('ready-hint'), prep: $('prep'),
   pdfBox: $('pdf-box'), pdfText: $('pdf-text'), pdfFill: $('pdf-fill'), pdfStop: $('pdf-stop'), pdfNote: $('pdf-note'), pdfTip: $('pdf-tip'), toast: $('toast'),
   codeForm: $('code-form'), boxes: [...document.querySelectorAll('#code-boxes .cb')], codeErr: $('code-err'), codeGo: $('code-go'),
   nameForm: $('name-form'), name: $('name'), nameErr: $('name-err'), join: $('join'),
@@ -28,7 +28,7 @@ const GALLERY_MAX = 10;
 const NO_SESSION_RETRY_MS = 5000;
 const DEBUG = new URLSearchParams(location.search).has('debug');
 /* v1.2: the phone only reports sending / sent / failed. Server photo-states all read as "Sent ✓". */
-const UI = { queued: 'sending', sending: 'sending', sent: 'sent', inbox: 'sent', added: 'sent', shown: 'sent', discarded: 'sent', failed: 'failed' };
+const UI = { queued: 'sending', sending: 'sending', sent: 'sent', inbox: 'sent', added: 'sent', discarded: 'sent', failed: 'failed' };
 const LABEL = { sending: 'Sending…', sent: 'Sent ✓', failed: 'Failed — tap to retry' };
 const CHIP = { sending: '', sent: '✓', failed: '!' };
 
@@ -96,15 +96,18 @@ function toJoinPage() { location.replace('/j'); }
 /** Session over / denied / removed: clear cast.dev. Trusted phones go back to waiting for a live session. */
 /* drawings made here as a pen screen: only for the session this phone is in (or is signed in to) */
 function tidy() { let h = null; try { h = JSON.parse(ls.get(LS_HOST)); } catch { /* ignore */ } wipeDrawings([dev?.sid, h?.sid].filter(Boolean)); }
-function finish(title, text) {
+function finish(title, text, removed = false) {
   ls.del(LS_DEV); dev = null; tidy();
   store.clear();
+  if (removed && ls.get(LS_TRUST)) return removedHere();
   if (ls.get(LS_TRUST)) {
     message(title, 'Waiting for your next session…', { leave: true, retry: phoneEntry });
     return;
   }
   message(title, text, { btn: 'Enter a code', onBtn: toJoinPage });
 }
+/* a remembered phone that the teacher removed: out for this session, back in the next one */
+const removedHere = () => message('Removed', 'Your teacher removed this phone from this session. It joins the next one by itself. To join this one again, scan the code.', { btn: 'Enter a code', onBtn: toJoinPage, leave: true, retry: phoneEntry });
 const ended = () => finish('Session ended', 'Scan a new code.');
 
 function leave() {
@@ -124,7 +127,7 @@ function toast(text, ms = 2500) {
 }
 
 /* ---------- entry 1: trusted phone ---------- */
-async function phoneEntry() {
+async function phoneEntry(boot = false) {
   const trust = ls.get(LS_TRUST);
   if (!trust) return route();
   let r;
@@ -134,6 +137,8 @@ async function phoneEntry() {
     return message("Can't reach Cast", 'Retrying…', { leave: true, retry: phoneEntry });
   }
   if (r.status === 403) { ls.del(LS_TRUST); return route(); }
+  if (r.status === 404 && (await r.json().catch(() => null))?.error === 'removed')
+    return boot === true && (hashSid() || loadDev() || location.pathname.startsWith('/j')) ? route() : removedHere();   // a scanned or typed code: ask to join like any phone
   if (r.status === 404) return message('No live session', 'Start one on your laptop.', { leave: true, retry: phoneEntry });
   if (!r.ok) return message("Can't reach Cast", `Error ${r.status}. Retrying…`, { leave: true, retry: phoneEntry });
   const j = await r.json();
@@ -309,7 +314,7 @@ function startDevice(knownRole, status) {
     onToast: t => toast(t),
   });
   el.strip.replaceChildren();
-  renderStatus();
+  renderStatus(); renderPrep();
   socket = new DeviceSocket({
     sid: dev.sid, id: dev.deviceId, token: dev.token,
     onMessage,
@@ -347,7 +352,7 @@ function applyStatus(status, r) {
     return;
   }
   if (status === 'denied') { ls.del(LS_DEV); dev = null; return message('Not let in', 'Ask your teacher.', { btn: 'Enter a code', onBtn: toJoinPage }); }
-  if (status === 'removed') return finish('Removed', 'Your teacher removed you.');
+  if (status === 'removed') return finish('Removed', 'Your teacher removed you.', true);
 }
 
 /** true = live, false = ended, null = unknown. */
@@ -466,7 +471,7 @@ function warmUp() {
   const t0 = performance.now();
   fetch(`${api(sid)}/status`, { cache: 'no-store' }).then(() => { dbg.warmMs = Math.round(performance.now() - t0); renderDebug(); }, () => {});
   codecWarm ||= (async () => { try { const c = document.createElement('canvas'); c.width = c.height = 8; c.getContext('2d').fillRect(0, 0, 8, 8);
-    const { blob } = await encode(c); (await createImageBitmap(blob)).close?.(); } catch { /* ignore */ } })();
+    const { blob } = await canvasToJpeg(c); (await createImageBitmap(blob)).close?.(); } catch { /* ignore */ } })();
 }
 
 /* ---------- ?debug panel (phone only, never sent) ---------- */
@@ -482,22 +487,33 @@ function renderDebug() {
 }
 
 /* ---------- gallery ---------- */
+/* Picked photos that are not saved yet (being read, shrunk and stored): they would be lost if this page closed */
+let prep = null;                         // {q, total, done}
+const preparing = () => !!prep && prep.q === queue && prep.done < prep.total;
+function renderPrep() {
+  el.prep.hidden = !preparing();
+  if (preparing()) el.prep.textContent = prep.total > 1 ? `Preparing ${prep.done + 1} of ${prep.total}…` : 'Preparing photo…';
+}
 function enqueueCanvas(make) {
   const q = queue;
+  if (!preparing()) prep = { q, total: 0, done: 0 };
+  const p = prep, ready = () => { p.done++; renderPrep(); };
+  p.total++; renderPrep();
   proc = proc.then(async () => {
+    let item = null;
     try {
       const t0 = performance.now();
       const canvas = await make();
       if (!canvas || !q || q.stopped) return;
-      const [{ blob, w, h }, thumb] = await Promise.all([encode(canvas), thumbUrl(canvas)]);
+      const [{ blob, w, h }, thumb] = await Promise.all([canvasToJpeg(canvas), thumbUrl(canvas)]);
       canvas.width = canvas.height = 0;   // free memory early (iOS)
       dbg.procMs = Math.round(performance.now() - t0);
-      q.add({ blob, w, h, thumb });
+      item = q.add({ blob, w, h, thumb });
       renderDebug();
     } catch (e) {
       toast("Couldn't read that photo");
       console.warn('capture', e);
-    }
+    } finally { item ? item.saved.then(ready, ready) : ready(); }
   });
 }
 
@@ -525,7 +541,7 @@ function renderPdf() {
 }
 function pdfStep(j, text, part = j.part, note = 'Keep this page open.') { Object.assign(j, { text, note, part }); if (pdfJob === j) renderPdf(); }
 function pdfOver(j, text, ms) { if (pdfJob !== j) return; pdfJob = null; renderPdf(); if (text) toast(text, ms); }
-const pdfFetch = (path, opts) => fetch(`${api(dev.sid)}/pdfs${path}`, { cache: 'no-store', ...opts, headers: { 'Authorization': queue.auth(), ...opts.headers } });
+const pdfFetch = (path, opts) => timed(sendTime(opts.body?.byteLength || 0), signal => fetch(`${api(dev.sid)}/pdfs${path}`, { cache: 'no-store', signal, ...opts, headers: { 'Authorization': queue.auth(), ...opts.headers } }));
 async function sendPdf(file) {
   const q = queue;
   if (!file || !q || role !== 'teacher' || (pdfJob && pdfJob.q === q)) return;
@@ -585,7 +601,7 @@ function wire() {
   el.pickGal.addEventListener('change', () => onFiles(el.pickGal));
   el.choosePdf.addEventListener('click', () => { if (queue && !pdfJob) el.pickPdf.click(); });
   el.pickPdf.addEventListener('change', () => { const f = el.pickPdf.files?.[0]; el.pickPdf.value = ''; sendPdf(f); });
-  el.annotate.addEventListener('click', () => { if (pdfJob && pdfJob.q === queue) toast('Wait until the PDF is sent.'); else location.href = '/#pen'; });   // photos still going up continue when this page is open again
+  el.annotate.addEventListener('click', () => { if (pdfJob && pdfJob.q === queue) toast('Wait until the PDF is sent.'); else if (preparing()) toast('Wait until the photos are ready.'); else location.href = '/#pen'; });   // photos still going up continue when this page is open again
   el.pdfStop.addEventListener('click', stopPdf);
   $('pdf-tip-ok').addEventListener('click', () => { if (dev) ls.set(LS_PDFTIP, tipDone = dev.sid); renderPdf(); });
   new ResizeObserver(() => el.app.style.setProperty('--ctl', $('controls').offsetHeight + 'px')).observe($('controls'));   // keeps Undo clear of the buttons
@@ -593,7 +609,7 @@ function wire() {
   document.querySelectorAll('.leave').forEach(b => b.addEventListener('click', leave));
   document.addEventListener('visibilitychange', onVisibility);
   addEventListener('pageshow', e => { if (e.persisted) onVisibility(); });
-  addEventListener('online', () => { socket?.wake(); queue?.resume(); });
+  addEventListener('online', () => { socket?.wake(); queue?.resume(true); });
   addEventListener('hashchange', () => { const h = hashSid(); if (h && (!dev || h !== dev.sid) && phase !== 'name') location.reload(); });
   document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
   document.addEventListener('gesturestart', e => e.preventDefault());
@@ -603,4 +619,4 @@ wire();
 el.debug.hidden = !DEBUG;
 renderDebug();
 store.purge();
-if (ls.get(LS_TRUST)) phoneEntry(); else route();
+if (ls.get(LS_TRUST)) phoneEntry(true); else route();

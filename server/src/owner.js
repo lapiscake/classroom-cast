@@ -88,7 +88,7 @@ export class Owner extends DurableObject {
     if (t[deviceId]) { delete t[deviceId]; await this.ctx.storage.put('trusted', t); }
   }
 
-  /* Trusted phone asks to join the live session. {error:'forbidden'|'no-session'} or {sid, deviceId, token, role, name}. */
+  /* Trusted phone asks to join the live session. {error:'forbidden'|'no-session'|'removed'} or {sid, deviceId, token, role, name}. */
   async phone({ deviceId, secret }) {
     const t = await this.trusted(), d = t[deviceId];
     if (!d || !sameStr(await sha256(secret), d.tokenHash)) return { error: 'forbidden' };

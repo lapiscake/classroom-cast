@@ -1,5 +1,5 @@
 /* HTTP helpers + in-memory photo cache (blob URLs, revoked on delete/end). */
-import {api, deviceAuth, LS_DEV} from '../shared/proto.js';
+import {api, deviceAuth, timed, LS_DEV} from '../shared/proto.js';
 
 export class HttpError extends Error { constructor(status, body) { super(`HTTP ${status}`); this.status = status; this.body = body; } }
 
@@ -12,12 +12,16 @@ export async function getJSON(url, opts = {}) {
 
 export const authMe = () => getJSON('/auth/me').catch(e => { if (e instanceof HttpError) return {signedIn:false}; throw e; });
 export const createSession = () => getJSON('/api/sessions', {method:'POST'});
+/* Cast is being used: the sign-in clock starts again (the server keeps the 12 h limit of a sign-in by phone) */
+export const touch = () => fetch('/auth/touch', {method:'POST', credentials:'same-origin'}).catch(() => {});
 export const signOut = () => fetch('/auth/logout', {method:'POST', credentials:'same-origin'});
 /* the teacher's live session ({sid, hostKey, expiresAt, code}) or null */
 export const mySession = () => getJSON('/api/my/session').catch(e => { if (e instanceof HttpError && e.status === 404) return null; throw e; });
 export const myDevices = () => getJSON('/api/my/devices');
 export async function forgetDevice(id) { const r = await fetch(`/api/my/devices/${encodeURIComponent(id)}`, {method:'DELETE', credentials:'same-origin'}); if (!r.ok && r.status !== 404) throw new HttpError(r.status); }
 
+const LOAD_TIME = 120e3;
+const SIDE = 6;      // downloads at a time for pictures nobody is waiting for
 const SMALL = 480;   // long edge, px: sharp in the grid and on a Retina strip
 async function shrink({blob, url}) {
   try {
@@ -31,7 +35,7 @@ async function shrink({blob, url}) {
 }
 
 export class Host {
-  constructor(sid, key) { this.sid = sid; this.key = key; this.cache = new Map(); this.small = new Map(); this.todo = []; }
+  constructor(sid, key) { this.sid = sid; this.key = key; this.cache = new Map(); this.small = new Map(); this.todo = []; this.later = new Map(); this.busy = 0; }
   get hdr() { return {Authorization:`Bearer ${this.key}`}; }
   info() { return getJSON(api(this.sid), {headers:this.hdr}); }
   async end() { const r = await fetch(api(this.sid), {method:'DELETE', headers:this.hdr}); if (!r.ok && r.status !== 404) throw new HttpError(r.status); }
@@ -41,27 +45,38 @@ export class Host {
   photoAction(id, action) { return this.post(`/photos/${id}`, {action}); }
   settings(o) { return this.post('/settings', o); }
   async remove(id) { const r = await fetch(`${api(this.sid)}/photos/${id}`, {method:'DELETE', headers:this.hdr}); if (!r.ok && r.status !== 404) throw new HttpError(r.status); this.forget(id); }
-  /* → Promise<{blob, url}> (cached; a failed fetch is not cached) */
-  photo(id) {
+  /* → Promise<{blob, url}> (cached; a failed fetch is not cached). later: not needed on screen now, so it waits for its turn;
+     asking again without it starts the download at once */
+  photo(id, later = false) {
     let p = this.cache.get(id);
     if (!p) {
+      const turn = later && new Promise((go, drop) => this.later.set(id, {go, drop}));
       p = (async () => {
-        const r = await fetch(`${api(this.sid)}/photos/${id}`, {headers:this.hdr, cache:'no-store'});
-        if (!r.ok) throw new HttpError(r.status);
-        const blob = await r.blob();
-        return {blob, url:URL.createObjectURL(blob)};
+        if (turn) await turn; else this.busy++;
+        try {
+          const blob = await timed(LOAD_TIME, async signal => {
+            const r = await fetch(`${api(this.sid)}/photos/${id}`, {headers:this.hdr, cache:'no-store', signal});
+            if (!r.ok) throw new HttpError(r.status);
+            return r.blob();
+          });
+          return {blob, url:URL.createObjectURL(blob)};
+        } finally { this.busy--; this.pump(); }
       })();
       p.catch(() => { if (this.cache.get(id) === p) this.cache.delete(id); });
       this.cache.set(id, p);
-    }
+      if (turn) this.pump();
+    } else if (!later) this.start(id);
     return p;
   }
+  start(id) { const w = this.later.get(id); if (w) { this.later.delete(id); this.busy++; w.go(); } }
+  pump() { let n = SIDE - this.busy; for (const id of [...this.later.keys()]) { if (n-- <= 0) break; this.start(id); } }
   /* → Promise<{url, w, h}>: a small copy for thumbnails, grid, inbox and minimap (w × h = the original's size). A full picture takes
      about 12 MB of memory once decoded, so 60 full-size thumbnails fill a small laptop. Made one at a time; soon = next in line */
   thumb(id, soon) {
     let t = this.small.get(id);
-    if (!t) {   // downloads run side by side as before; only the shrinking takes turns
-      t = {}; t.p = this.photo(id).then(x => new Promise(res => { t.go = () => res(shrink(x)); t.soon ? this.todo.unshift(t) : this.todo.push(t); this.work(); }));
+    if (soon) this.photo(id).catch(() => {});
+    if (!t) {   // a few downloads run side by side; the shrinking is one at a time
+      t = {}; t.p = this.photo(id, !soon).then(x => new Promise(res => { t.go = () => res(shrink(x)); t.soon ? this.todo.unshift(t) : this.todo.push(t); this.work(); }));
       t.p.catch(() => { if (this.small.get(id) === t) this.small.delete(id); });
       this.small.set(id, t);
     }
@@ -75,7 +90,7 @@ export class Host {
   }
   /** The picture of a photo this screen made itself: no need to download it again. */
   seed(id, blob) { if (!this.cache.has(id)) this.cache.set(id, Promise.resolve({blob, url:URL.createObjectURL(blob)})); }
-  forget(id) { const t = this.small.get(id); if (t) { this.small.delete(id); t.p.then(x => { if (x.own) URL.revokeObjectURL(x.url); }, () => {}); } const p = this.cache.get(id); if (!p) return; this.cache.delete(id); p.then(x => URL.revokeObjectURL(x.url), () => {}); }
+  forget(id) { const w = this.later.get(id); if (w) { this.later.delete(id); w.drop(new Error('gone')); } const t = this.small.get(id); if (t) { this.small.delete(id); t.p.then(x => { if (x.own) URL.revokeObjectURL(x.url); }, () => {}); } const p = this.cache.get(id); if (!p) return; this.cache.delete(id); p.then(x => URL.revokeObjectURL(x.url), () => {}); }
   forgetAll() { for (const id of new Set([...this.cache.keys(), ...this.small.keys()])) this.forget(id); }
 }
 

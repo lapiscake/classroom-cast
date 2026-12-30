@@ -1,27 +1,19 @@
 /* Serial in-memory upload queue. One capture id (uuid) per shot → retries never duplicate.
-   Item status: queued · sending · sent (reel) · inbox · added · shown · discarded · unsent · failed */
-import { api } from '../shared/proto.js';
+   Item status: queued · sending · sent (reel) · inbox · added · discarded · unsent · failed */
+import { api, timed, sendTime, uuid } from '../shared/proto.js';
 import { store } from './store.js';
 
 const MAX_AUTO_TRY = 6;
 export const UNDO_MS = 10000;            // server allows device DELETE within 10 s of photo.at
 const UNDO_CLIENT_MS = UNDO_MS - 600;    // margin for latency / clock skew
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const DONE = new Set(['sent', 'inbox', 'added', 'shown', 'discarded']);
+const DONE = new Set(['sent', 'inbox', 'added', 'discarded']);
 // photo-state from server → item status
-const FROM_SERVER = { reel: 'added', inbox: 'inbox', shown: 'shown', discarded: 'discarded', unsent: 'unsent' };
-const UNDOABLE = new Set(['sent', 'inbox', 'added', 'shown']);
-
-export function uuid() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
-  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
+const FROM_SERVER = { reel: 'added', inbox: 'inbox', discarded: 'discarded', unsent: 'unsent' };
+const UNDOABLE = new Set(['sent', 'inbox', 'added']);
 
 export class UploadQueue {
-  /** opts: {sid, deviceId, auth():string, gap():ms, onChange(item), onEnded(), onOnline(bool), onDenied(), onToast(text)} */
+  /** opts: {sid, deviceId, auth():string, gap():ms, onChange(item), onEnded(), onOnline(bool), onToast(text)} */
   constructor(opts) {
     Object.assign(this, opts);
     this.items = [];               // newest last
@@ -31,13 +23,14 @@ export class UploadQueue {
     this.stopped = false;
     this.lastAt = 0;
     this.wake = null;
+    this.up = null;                // the upload on its way: {at, ctl, again}
     this.n = 0;
   }
 
   /** New shot (persisted to IndexedDB until confirmed), or a restored one ({cid} given, already persisted). */
   add({ blob, w, h, thumb, cid }) {
     if (cid && this.items.some(i => i.cid === cid)) return null;
-    const item = { cid: cid || uuid(), blob, w, h, thumb, status: 'queued', attempts: 0, photoId: null, err: '', student: false, n: ++this.n, undoUntil: 0, undoing: false, transient: false, restored: !!cid };
+    const item = { cid: cid || uuid(), blob, w, h, thumb, status: 'queued', attempts: 0, photoId: null, err: '', student: false, n: ++this.n, undoUntil: 0, undoing: false, transient: false };
     this.items.push(item);
     item.saved = cid ? Promise.resolve() : store.put({ captureId: item.cid, sid: this.sid, deviceId: this.deviceId, blob, w, h });
     this.onChange(item);
@@ -60,7 +53,6 @@ export class UploadQueue {
     if (!it) { this.early.set(id, state); return; }
     if (st === 'added' && !it.student) st = 'sent';      // teacher photos are in the reel already
     if (it.status === 'unsent') return;
-    if (it.status === 'shown' && st !== 'discarded' && st !== 'unsent') return;
     if (st === 'discarded' || st === 'unsent') it.undoUntil = 0;
     if (it.status !== st) { it.status = st; this.onChange(it); }
   }
@@ -91,8 +83,9 @@ export class UploadQueue {
   }
 
   /** Connection is back: wake backoffs and requeue items that failed for transient reasons. */
-  resume() {
+  resume(online = false) {
     if (this.stopped) return;
+    if (online && this.up && Date.now() - this.up.at > 3000) { this.up.again = true; this.up.ctl.abort(); }   // it was being sent over the connection that is gone
     for (const it of this.items) if (it.status === 'failed' && it.transient && it.blob) { it.status = 'queued'; it.attempts = 0; it.err = ''; this.onChange(it); }
     this.kick();
     this.run();
@@ -130,27 +123,31 @@ export class UploadQueue {
       if (this.stopped) return;
       item.status = 'sending'; item.attempts++;
       this.onChange(item);
-      let res, retryable = true, msg = '';
+      let res, retryable = true, msg = '', body = null, up = null;
       try {
         this.lastAt = Date.now();
         const t0 = performance.now();
-        res = await fetch(`${api(this.sid)}/photos`, {
-          method: 'POST',
-          body: item.blob,
-          cache: 'no-store',
-          headers: {
-            'Authorization': this.auth(),
-            'Content-Type': 'image/jpeg',
-            'X-Capture-Id': item.cid,
-            'X-Width': String(item.w),
-            'X-Height': String(item.h),
-          },
+        await timed(sendTime(item.blob.size) * item.attempts, async (signal, ctl) => {
+          up = this.up = { at: Date.now(), ctl, again: false };
+          res = await fetch(`${api(this.sid)}/photos`, {
+            signal,
+            method: 'POST',
+            body: item.blob,
+            cache: 'no-store',
+            headers: {
+              'Authorization': this.auth(),
+              'Content-Type': 'image/jpeg',
+              'X-Capture-Id': item.cid,
+              'X-Width': String(item.w),
+              'X-Height': String(item.h),
+            },
+          });
+          try { body = await res.json(); } catch { /* ignore */ }
         });
         item.upMs = Math.round(performance.now() - t0); item.bytes = item.blob?.size || 0;
       } catch { msg = 'No connection'; }
-
-      let body = null;
-      if (res) { try { body = await res.json(); } catch { /* ignore */ } }
+      this.up = null;
+      if (!res && up?.again && !this.stopped) { item.attempts--; continue; }   // back online: straight on
       if (res) {
         if (res.ok) {
           const meta = body && body.photo;
@@ -175,7 +172,7 @@ export class UploadQueue {
         if (res.status === 409) { retryable = false; msg = code === 'full' ? 'Session full' : 'Too many waiting'; }
         else if (res.status === 413) { retryable = false; msg = 'Photo too large'; item.saved.then(() => store.del(item.cid)); }
         else if (res.status === 400 || res.status === 415) { retryable = false; msg = 'Not a valid photo'; item.saved.then(() => store.del(item.cid)); }
-        else if (res.status === 401 || res.status === 403) { retryable = false; msg = 'Not allowed'; this.onDenied?.(); }
+        else if (res.status === 401 || res.status === 403) { retryable = false; msg = 'Not allowed'; }
         else msg = res.status === 429 ? 'Busy, retrying' : `Server error ${res.status}`;
       } else this.onOnline?.(false);
 

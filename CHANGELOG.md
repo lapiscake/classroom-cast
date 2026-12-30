@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.14.9 (2026-12-30)
+- View bar: stays open while you try Fit, Width, Height and 100%; a click elsewhere (or on View) closes it. Rotate and Full screen are gone from it on computers and iPads, as they are on the toolbar; on small screens (600 px or less) they stay, and Full screen is now called Maximise everywhere.
+
+## 1.14.8 (2026-12-30)
+- Clean-up, nothing new to see: code for old versions, unused code and double code removed. The phone and the computer now prepare pictures with the same code (on the phone too, transparent pictures get a white background).
+- Grid view checks for changes without reading every mark. Adding many pictures on the computer gives memory back sooner.
+
+## 1.14.7 (2026-12-30)
+- Connections that died without notice (changing Wi-Fi, laptop asleep) are found within about 10 seconds after the page is shown again or the network is back, and within about 35 seconds otherwise. Then the screen, the class viewer or the phone reconnects. Before, it could look connected while nothing arrived.
+- A photo or PDF part that hangs while sending gets a time limit and is sent again. When the phone is back online, a hanging photo goes out at once.
+- Save (pictures and lessons) needs much less memory: files are added one at a time instead of all at once.
+- Drawing: marks are written to the browser's storage together, at most every 0.3 s and always when the page is hidden or closed, not all of them after every stroke.
+- Updates: the files of the version before stay available, so a page loaded during an update still finds them.
+
+## 1.14.6 (2026-12-30)
+- Grid view: after Select, a plain tap selects a tile. Before, it opened the slide, so an iPad could not select several.
+- Remove (Devices) now holds for the whole session. A remembered phone used to come back by itself after 5 seconds. It can ask to join again with the code, and still joins your next session unless you forget it.
+- Phone: "Preparing 3 of 10…" shows while picked photos are being read. Annotate waits for them; before, photos not ready yet were lost.
+- An unticked Remember stays unticked when something else happens while the request is open.
+- Sign-in lasts 6 hours after you last used Cast, as intended, not 6 hours after signing in. A computer signed in with a phone still stops after 12 hours.
+- Several people can send photos at the same moment: the limit of one picture per 0.3 s now counts per device, not for the whole class.
+- After a refresh, the slide on screen loads first; other pictures follow a few at a time.
+- The thumbnails no longer jump back to the current slide while you scroll them.
+- Thumbnails that could not be loaded are tried again when the connection is back. An image added on the computer is retried after a network error, like PDF pages.
+- The teacher's screen stays awake during a session.
+- Presentation clickers work: Page Up and Page Down change the slide.
+- Guide: two outdated lines corrected.
+
 ## 1.14.5 (2026-12-26)
 - New in Settings: Keep tool when changing slides (off by default). On: the pen, or whichever tool you picked, stays until you change it, also after Grid view. A pen that came on by itself on a board still goes back to Hand on a photo.
 - Pen size: the button shows a line as thick as the pen draws, instead of S, M or L. It is greyed out for the highlighter, text and laser, which have no size here.

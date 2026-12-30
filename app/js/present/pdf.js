@@ -2,7 +2,7 @@
    pdf.js (legacy build, for older iPads) is loaded only when a PDF is picked; build.sh copies it to PDF_BASE.
    useWasm:false uses its plain-JS image decoders, so the CSP needs no 'wasm-unsafe-eval'. */
 import {LONG_EDGE} from '../shared/proto.js';
-import {canvasToJpeg} from './image.js';
+import {canvasToJpeg} from '../shared/image.js';
 
 export const PDF_MAX_PAGES = 50;
 export const isPdfFile = f => !!f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''));

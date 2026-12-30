@@ -22,12 +22,13 @@ export class Sync {
     let s = null; try { s = JSON.parse(localStorage.getItem(LS(sid))); } catch {}
     this.s = {gone:{}, rot:{}, off:{}, bg:{}, bgone:{}, ou:0, ...s};
     for (const it of this.items()) this.learn(it);
+    store.parts.sync = [LS(sid), () => this.s];   // written together with the marks, so the two always fit
     store.onSave = () => this.flush();
   }
   learn(it) { const st = this.store, k = {marks:new Map((st.ink[it.id] || []).map(m => [m.id, m])), r:st.rotation(it.id), off:st.hidden(it.id), bg:it.board ? it.bg : null}; this.known.set(it.id, k); return k; }
   stamp() { return this.clock = Math.max(Date.now(), this.clock + 1); }
   seen(u) { u = typeof u === 'number' && u >= 0 ? Math.min(u, Date.now() + 60e3) : 0; this.clock = Math.max(this.clock, u); return u; }
-  keep() { try { localStorage.setItem(LS(this.sid), JSON.stringify(this.s)); } catch {} }
+  keep() { this.store.mark('sync'); }
   post(m, to) { return this.send({t:'sync', by:this.by, ...(to ? {to} : {}), ...m}); }
 
   /* what changed here since the last time? Marks are replaced, never edited in place, so comparing objects is enough */

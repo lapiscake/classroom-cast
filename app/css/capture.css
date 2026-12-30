@@ -124,6 +124,7 @@ button:disabled { opacity: .5; cursor: default; }
   background: #fff; color: #000; font-weight: 700; font-size: 19px;
 }
 #choose:active { background: #e2e2e2; }
+#prep { margin: 0; text-align: center; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #ready-hint { margin: 0; text-align: center; font-size: 13px; line-height: 1.35; opacity: .6; }
 
 /* PDF, teacher's phone only: quieter than Choose photos */

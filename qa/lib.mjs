@@ -63,6 +63,7 @@ export async function join(sid, name = 'QA phone', { fast = false } = {}) {
   if (!fast) { const gap = Date.now() - (lastJoin.get(sid) || 0); if (gap < JOIN_GAP_MS + 100) await wait(JOIN_GAP_MS + 100 - gap); }
   lastJoin.set(sid, Date.now());
   const r = await req(api(sid, '/join'), { method: 'POST', json: { name } });
+  if (!fast) lastJoin.set(sid, Date.now());   // same as upload
   r.dev = r.json?.deviceId ? { deviceId: r.json.deviceId, token: r.json.token } : null;
   return r;
 }

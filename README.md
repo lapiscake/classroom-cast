@@ -151,7 +151,7 @@ npx wrangler secret put SESSION_SECRET         # any long random text, e.g. from
 
 ## Making changes
 
-1. Edit files in `app/` or `server/src/`. `dist/`, `server/public/` and `server/src/version.js` are generated.
+1. Edit files in `app/` or `server/src/`. `dist/`, `server/public/` and `server/src/version.js` are generated. `deploy.sh` keeps the page files of the last two versions in `.deployed/`, so pages opened before an update keep working.
 2. Raise the number in `VERSION`. Browsers keep assets for a year by file name, so the same version would show old files.
 3. Add a matching `## <version> (<date>)` heading to `CHANGELOG.md`. `deploy.sh` checks for it.
 4. Test, then run `./deploy.sh`, outside lesson time. For about a minute after a deploy, a page may load unstyled; reload it.

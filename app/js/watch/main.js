@@ -2,6 +2,7 @@
    The server serves only the photo on screen right now; the view follows the teacher's zoom until
    the student pinches or scrolls (looking around); Follow teacher or the next page goes back. */
 import {api, wsUrl} from '../shared/proto.js';
+import {Alive} from '../shared/alive.js';
 import {Viewer} from '../present/viewer.js';
 import {bgImage, bgInfo} from '../present/boards.js';
 import {drawInk} from '../present/ink.js';
@@ -9,7 +10,7 @@ import {drawInk} from '../present/ink.js';
 const $ = id => document.getElementById(id);
 const HASH_RE = /^([0-9A-HJKMNP-TV-Z]{26})\.([A-Za-z0-9_-]{43})$/;
 const KEEP = 6;                    // recent pictures kept in memory, so going back a page is instant
-let sess = null, ws = null, delay = 500, fails = 0, retryT = 0, pingT = 0, view = null, waitT = 0;
+let sess = null, ws = null, delay = 500, fails = 0, retryT = 0, alive = null, view = null, waitT = 0;
 const show = s => { document.body.dataset.state = s; if (s !== 'live') document.title = 'Cast — Watch'; };
 const say = (title, text) => { $('msgTitle').textContent = title; $('msgText').textContent = text; show('msg'); };
 
@@ -118,19 +119,19 @@ function onInk(m) {
 const waiting = () => { setPanes(0); say('Waiting for the teacher', 'The page appears here as soon as something is on screen.'); };
 
 /* ---------- connection ---------- */
-function stop() { clearTimeout(retryT); clearInterval(pingT); clearTimeout(waitT); const w = ws; ws = null; if (w) try { w.close(); } catch {} }
+function stop() { clearTimeout(retryT); if (alive) alive.stop(); alive = null; clearTimeout(waitT); const w = ws; ws = null; if (w) try { w.close(); } catch {} }
 function finish(title, text) { stop(); sess = null; forgetAll(); history.replaceState(null, '', location.pathname); $('again').hidden = false; say(title, text); }
 function connect() {
   if (ws || !sess) return;
   let w; try { w = new WebSocket(wsUrl(sess.sid)); } catch { return retry(); }
-  ws = w;
+  ws = w; alive = new Alive(w, () => { w.onclose(); try { w.close(); } catch {} });
   w.onopen = () => w.send(JSON.stringify({t:'hello', role:'viewer', key:sess.key}));
   w.onmessage = e => {
     if (ws !== w) return;
+    alive.heard();
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'watching') {
       fails = 0; delay = 500; $('off').hidden = true;
-      clearInterval(pingT); pingT = setInterval(() => { if (w.readyState === 1) w.send('{"t":"ping"}'); }, 25e3);
       if (!view) waitT = setTimeout(waiting, 1500);
     } else if (m.t === 'view') showView(m);
     else if (m.t === 'ink') onInk(m);
@@ -140,7 +141,7 @@ function connect() {
     else if (m.t === 'ended') finish('The session has ended', 'Nothing is kept on this device.');
     else if (m.t === 'full') finish('Too many people are watching', 'Try again later.');
   };
-  w.onclose = w.onerror = () => { if (ws !== w) return; ws = null; clearInterval(pingT); retry(); };
+  w.onclose = w.onerror = () => { if (ws !== w) return; ws = null; alive.stop(); alive = null; retry(); };
 }
 async function retry() {
   if (!sess) return;
@@ -153,8 +154,9 @@ async function retry() {
   retryT = setTimeout(() => { if (document.visibilityState === 'visible') connect(); }, delay * (.7 + Math.random() * .6));   // spread a whole class out
   delay = Math.min(8000, delay * 2);
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { awake(); if (sess && !ws) { clearTimeout(retryT); connect(); } } });
-addEventListener('online', () => { if (sess && !ws) { clearTimeout(retryT); connect(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { awake(); again(); } });
+addEventListener('online', again);
+function again() { if (!sess) return; if (ws) alive.check(); else { clearTimeout(retryT); connect(); } }
 
 let lock = null;
 async function awake() { if (!sess || !navigator.wakeLock) return; try { lock = await navigator.wakeLock.request('screen'); } catch { lock = null; } }

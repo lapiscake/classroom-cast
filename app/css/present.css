@@ -501,7 +501,6 @@ body.guide-on .shape-menu[data-dock=right] { right:calc(372px + var(--pb-w) + 20
 
 /* ---------- Simple / Advanced ---------- */
 body.mode-simple .adv-only { display:none !important; }
-body:not(.mode-simple) .simple-only { display:none !important; }
 body.mode-simple #penBtn { order:0; }
 body.mode-simple #boardBtn, body.mode-simple #blankBtn, body.mode-simple #moreBtn { order:1; }
 body.mode-simple #camsTop, body.mode-simple #curName { display:none; }
@@ -565,7 +564,7 @@ body.fs .tools { padding:2px 6px; }
 body.fs .tbtn { min-height:44px; }
 body.fs .tools .tbtn span { display:none; }
 #fsBtn { order:3; }   /* always last */
-body:not(.fs) #fsBtn .fs-out, body.fs #fsBtn .fs-in { display:none; }
+body:not(.fs) .fs-out, body.fs .fs-in { display:none; }
 /* left / right: two columns when the tools don't fit the stage height; top / bottom: two rows.
    Separators drop out and the swatches join the grid so the wrapped bar stays compact. */
 .penbar.wrap2 { display:grid; justify-items:center; align-items:center; gap:4px; }
@@ -648,13 +647,14 @@ body.pen-dev #penChip:not(.off) { display:none; }
 .menu-foot:not(:has(.menu-item:not([hidden]))), body.pen-dev .menu-foot { display:none; }
 @media (hover:none) { #wheelBox { display:none; } }
 /* already on the Advanced toolbar */
-@media (min-width:601px) { body:not(.mode-simple) .dup, body:not(.mode-simple) #mEnd { display:none !important; } }
+@media (min-width:601px) { .fit-pop .small-only { display:none; } body:not(.mode-simple) .dup, body:not(.mode-simple) #mEnd { display:none !important; } }
 @media (max-width:600px) {
-  /* one calm row: the rest is in More, Rotate and Full screen in View */
+  /* one calm row: the rest is in More, Rotate and Maximise in View */
   .tools { flex-wrap:wrap; overflow:visible; }
   .tools .sep, .tools :is(#imgBtn, #cmpBtn, #gridBtn, #rotBtn, #fsBtn, #endBtn) { display:none !important; }
   .tools .tbtn { flex:1 1 36px; min-width:36px; max-width:64px; padding:4px 2px; }
   body:not(.fs) .tools #showBtn span { display:block; }
+  .fit-pop .vbtn { min-width:44px; padding:6px 4px 4px; }   /* six buttons on a phone */
   .more-menu .menu-item { padding:0 10px; } .more-menu kbd { display:none; }
   /* pen bar across the top, always complete: one row in Simple, two in Advanced */
   .penbar:not(.collapsed)[data-dock] { display:grid; width:calc(100% - 16px); max-width:none; overflow:visible; gap:2px; padding:5px; justify-items:center; align-items:center; grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); grid-template-rows:none; }

@@ -35,7 +35,8 @@ export async function click(page, what, re, css = [], key) {
 }
 export const bodyHas = (page, re, ms = 5000) => page.waitForFunction((s, f) => new RegExp(s, f).test(document.body.innerText), { timeout: ms }, re.source, re.flags).then(() => true, () => false);
 export const until = async (fn, ms = 8000) => { for (let t0 = Date.now(); Date.now() - t0 < ms; await wait(200)) { const v = await fn(); if (v) return v; } return null; };
-export const ls = (page, k) => page.evaluate(k => localStorage.getItem(k), k);
+/* Marks reach storage up to 0.3 s after a change (v1.14.7): wait for that, then read. */
+export const ls = async (page, k) => { if (/^cast\.(ink|inkoff|rot|base|sync)\./.test(k)) await wait(350); return page.evaluate(k => localStorage.getItem(k), k); };
 /* The Guide panel: a visible element mentioning keyboard shortcuts. */
 export const guideOpen = page => page.evaluate(() => [...document.querySelectorAll('dialog, [role=dialog], aside, section, div')].some(e => {
   const r = e.getBoundingClientRect(); return r.width > 150 && r.height > 100 && getComputedStyle(e).visibility !== 'hidden' && /shortcut/i.test(e.innerText || '') && /guide|how to/i.test((e.getAttribute('aria-label') || '') + (e.innerText || '').slice(0, 300)); }));

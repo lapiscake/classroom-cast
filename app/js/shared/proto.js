@@ -1,9 +1,7 @@
 /* Shared constants. Server mirrors these in server/src/session.js. See README.md. */
 export const MAX_PHOTO_BYTES = 1.5 * 1024 * 1024;
 export const MAX_PHOTOS = 120;                 // reel + inbox
-export const MAX_INBOX_PER_DEVICE = 10;
 export const STUDENT_UPLOAD_GAP_MS = 3000;
-export const SESSION_TTL_MS = 4 * 3600e3;
 export const PHONE_PDF_MAX = 5 * 1024 * 1024, PDF_PART = 512 * 1024;   // v1.10: PDF sent from the teacher's phone, in parts
 export const LONG_EDGE = 2000;
 export const JPEG_Q = 0.82, JPEG_Q_RETRY = 0.7, RETRY_ABOVE = 1.4 * 1024 * 1024;
@@ -28,6 +26,9 @@ export function wipeDrawings(keep) {
     for (const k of Object.keys(localStorage)) { const m = k.match(/^cast\.(?:ink|rot|inkoff|base|unsaved|lesson|boards|order|sync|cur)\.([0-9A-Z]{26})$/i); if (m && !keep.includes(m[1])) localStorage.removeItem(k); }
   } catch { /* storage off */ }
 }
+/* A request that hangs on a dead connection would never end: it gets a time limit. sendTime: links down to 20 KB/s get through */
+export async function timed(ms, fn) { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { return await fn(c.signal, c); } finally { clearTimeout(t); } }
+export const sendTime = bytes => 20e3 + bytes / 20;
 export const api = sid => `/api/sessions/${sid}`;
 export const wsUrl = sid => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/sessions/${sid}/ws`;
 export const camUrl = sid => `${location.origin}/c#${sid}`;

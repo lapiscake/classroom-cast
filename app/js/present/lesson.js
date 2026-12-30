@@ -3,7 +3,8 @@
      {app:'cast-lesson', v:1, name, saved, items:[{file, r?, off?, marks?} | {bg, r?, off?, marks?}]}    (bg = a board)
    No names of people or devices go in. Hidden notes do: the file is for the teacher.
    A file from anywhere may be opened, so everything read is checked and rebuilt field by field. */
-import {zipSync, unzipSync, strToU8, strFromU8} from 'fflate';
+import {unzipSync, strFromU8} from 'fflate';
+import {ZipFile} from './zipfile.js';
 import {MAX_PHOTO_BYTES} from '../shared/proto.js';
 import {BOARD_BGS} from './boards.js';
 import {SHAPES, inkId} from './ink.js';
@@ -16,18 +17,18 @@ export const cleanName = n => String(n || '').replace(/[\u0000-\u001f\u007f\u200
 const fileName = n => (n.replace(/[\/\\:*?"<>|]/g, '-').replace(/^\.+/, '') || 'Lesson') + EXT;
 
 export async function buildLesson(name, photos, host, store, onProgress = () => {}) {
-  const files = {}, items = []; let i = 0;
+  const zip = new ZipFile(), items = []; let i = 0;
   for (const p of photos) {
     const it = {}, n = String(++i).padStart(3, '0');
     if (p.board) it.bg = p.bg;
-    else { it.file = `slides/${n}.jpg`; files[it.file] = [new Uint8Array(await (await host.photo(p.id)).blob.arrayBuffer()), {level:0}]; }
+    else { it.file = `slides/${n}.jpg`; await zip.add(it.file, (await host.photo(p.id)).blob); }
     if (store.rotation(p.id)) it.r = store.rotation(p.id);
     if (store.hidden(p.id)) it.off = true;
     if (store.has(p.id)) it.marks = store.get(p.id).map(({id, item, u, ...m}) => m);
     items.push(it); onProgress(i, photos.length);
   }
-  files['lesson.json'] = [strToU8(JSON.stringify({app:'cast-lesson', v:VERSION, name, saved:new Date().toISOString(), items})), {level:6}];
-  return {blob:new Blob([zipSync(files)], {type:'application/octet-stream'}), name:fileName(name)};
+  await zip.add('lesson.json', JSON.stringify({app:'cast-lesson', v:VERSION, name, saved:new Date().toISOString(), items}));
+  return {blob:zip.blob('application/octet-stream'), name:fileName(name)};
 }
 
 /* --- reading --- */

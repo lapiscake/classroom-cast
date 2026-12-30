@@ -14,7 +14,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const input = {space:false};   // set by main.js while the Space bar is held
 
 export class Viewer {
-  /* opts: {store, views:Map, onShown(id), onFocus(viewer), onTap(), onInk(id), onView(viewer), onLaser(id, [u, v] | null), wheelMode(), paintMini(canvas, id)} */
+  /* opts: {store, views:Map, onFocus(viewer), onTap(), onInk(id), onView(viewer), onLaser(id, [u, v] | null), wheelMode(), paintMini(canvas, id)} */
   constructor(el, opts) {
     Object.assign(this, opts, {el, id:null, iw:0, ih:0, r:0, z:1, tx:0, ty:0, tool:null, penSeen:false, ptrs:new Map(), cur:null, token:0, cw:0, ch:0});
     el.classList.add('pane');
@@ -59,7 +59,6 @@ export class Viewer {
     if (tk !== this.token) return;
     this.img.src = url; this.iw = im.naturalWidth; this.ih = im.naturalHeight;
     this.message(''); this.layout(); this.paint(); this.refreshMini(true);
-    this.onShown && this.onShown(id, this);
   }
   clear() { if (this.notes) this.notes.close(); this.token++; this.id = null; this.img.removeAttribute('src'); this.iw = 0; this.message(''); this.layout(); this.paint(); }
   message(t) { this.msg.textContent = t; this.msg.hidden = !t; }
@@ -113,8 +112,6 @@ export class Viewer {
     v.full = v.x0 < .002 && v.y0 < .002 && v.x1 > .998 && v.y1 > .998;
     return v;
   }
-  /* zoom relative to actual image pixels, e.g. 150 */
-  percent() { return this.iw ? Math.round(this.z * this.s0 * 100) : 100; }
   panTo(u, v) {   // centre the view on box point (u, v)
     if (!this.iw) return;
     this.tx = this.bw * this.z * (.5 - u); this.ty = this.bh * this.z * (.5 - v);

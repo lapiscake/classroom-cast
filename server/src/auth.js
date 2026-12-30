@@ -5,18 +5,15 @@
              GOOGLE_CLIENT_SECRET, SESSION_SECRET, QA_TOKEN (secrets; QA_TOKEN only for automated tests). */
 
 import { audit, where } from './audit.js';
-import { readJson } from './util.js';
+import { enc, b64u, sameStr, json, readJson } from './util.js';
 
 const COOKIE = 'cast_session', STATE = 'cast_state';
-const IDLE = 6 * 3600e3;   // signed out after 6 hours without activity; POST /auth/touch restarts the clock
+const IDLE = 6 * 3600e3;   // signed out after 6 hours without activity; POST /auth/touch (sent while Cast is being used) restarts the clock
 const PHONE_IDLE = 30 * 864e5;   // v1.5: a phone signed in via /l stays signed in 30 days (it approves computer sign-ins)
 const LINK_CAP = 12 * 3600e3, LINK_TTL = 120e3;   // a computer signed in by phone: at most 12 h; a QR request lives 2 min
 const NEXT = 'cast_next';
-const enc = new TextEncoder();
-const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const list = v => String(v || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
-const sameStr = (a, b) => { if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 
 const configured = env => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.SESSION_SECRET && list(env.ALLOWED_DOMAINS).length + list(env.ALLOWED_EMAILS).length);
 const hmacKey = env => crypto.subtle.importKey('raw', enc.encode(env.SESSION_SECRET || env.QA_TOKEN || ''), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -60,7 +57,6 @@ async function session(req, env) {
   return s && s.x > Date.now() && allowed(env, s) ? s : null;
 }
 
-const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 const back = (req, hash, headers = {}) => new Response(null, { status: 302, headers: { Location: new URL((cookies(req)[NEXT] === 'link' ? '/l' : '/') + hash, req.url).href, 'Cache-Control': 'no-store', ...headers } });
 const crossSite = req => { const o = req.headers.get('Origin'); return !!o && o !== new URL(req.url).origin; };
 const clearState = req => `${STATE}=; ${cookieAttrs(req, 0)}`;

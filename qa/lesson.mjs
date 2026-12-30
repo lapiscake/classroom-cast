@@ -73,7 +73,6 @@ try {
     await t.reload(); await wait(1500); await at(4); await t.keyboard.press('v'); await t.keyboard.press('p'); await wait(100); await z(); await z(); await z(); ok(JSON.stringify(await marks(4)) === was && await off(), 'after a reload: your stroke can go, the lesson stays');
     await at(3); await t.keyboard.press('v'); await z(); ok((await json('cast.inkoff.' + sid))[ids[3]] === 1, 'Ctrl+Z with nothing to undo does not reveal hidden marks');
     await at(4); await t.evaluate(() => document.getElementById('clearBtn').click()); await wait(200); ok(!(await marks(4)).length, 'Clear removes lesson marks too'); await z(); ok(JSON.stringify((await marks(4)).map(m => m.id)) === JSON.stringify(JSON.parse(was).map(m => m.id)), 'and Undo brings them back');
-    await t.evaluate(s => { localStorage.removeItem('cast.base.' + s); localStorage.setItem('cast.lesson.' + s, 'x'); }, sid); await t.reload(); await wait(1500); await at(4); await z(); ok((await marks(4)).length === 1, 'a lesson opened before this version is safe too'); await t.keyboard.press('v');
   });
   const mk = (name, doc, files = {}) => { const p = path.join(OUT, name); fs.writeFileSync(p, Buffer.from(zipSync({ ...(doc ? { 'lesson.json': strToU8(typeof doc === 'string' ? doc : JSON.stringify(doc)) } : {}), ...files }))); return p; };
   await section('bad files', async () => {

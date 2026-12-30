@@ -1,5 +1,5 @@
-/* Save ZIP: original JPEGs + annotated PNGs (visible ink burned in, rotation applied; hidden notes and layers stay out). Built in the browser with fflate. */
-import {zipSync} from 'fflate';
+/* Save ZIP: original JPEGs + annotated PNGs (visible ink burned in, rotation applied; hidden notes and layers stay out). Built in the browser (zipfile.js). */
+import {ZipFile} from './zipfile.js';
 import {drawInk} from './ink.js';
 import {bgImage, bgInfo} from './boards.js';
 
@@ -16,7 +16,7 @@ async function annotated(blob, strokes, rot, dark) {
   drawInk(ctx, strokes, w, h, {dark});
   const png = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('toBlob')), 'image/png'));
   c.width = c.height = 0;
-  return new Uint8Array(await png.arrayBuffer());
+  return png;
 }
 
 /* '-maya-k' from 'Maya K.' (ASCII-safe, max 24 chars), '' when nothing usable */
@@ -29,22 +29,21 @@ const visible = (store, id) => store.shown(id).filter(m => !m.h);
 
 /* photos: Meta[] (reel only) in order in order; host: Host; store: InkStore; onProgress(done, total) */
 export async function buildZip(photos, host, store, onProgress = () => {}) {
-  const dir = zipName(), files = {};
+  const dir = zipName(), zip = new ZipFile();
   let i = 0;   // one running index in the presenter's order: 01-photo-maya.jpg, 02-board.png, 03-photo-leo-annotated.png
   for (const m of photos) {
     const n = pad(++i);
     if (m.board) {   // 1920×1080 background + ink
       const {blob} = await bgImage(m.bg);
-      files[`${dir}/${n}-board.png`] = [await annotated(blob, visible(store, m.id), store.rotation(m.id), bgInfo(m.bg).dark), {level:0}];
+      await zip.add(`${dir}/${n}-board.png`, await annotated(blob, visible(store, m.id), store.rotation(m.id), bgInfo(m.bg).dark));
     } else {
       const {blob} = await host.photo(m.id), base = `${dir}/${n}-photo${safeName(m.name)}`;
-      files[`${base}.jpg`] = [new Uint8Array(await blob.arrayBuffer()), {level:0}];
-      if (visible(store, m.id).length) files[`${base}-annotated.png`] = [await annotated(blob, visible(store, m.id), store.rotation(m.id), false), {level:0}];
+      await zip.add(`${base}.jpg`, blob);
+      if (visible(store, m.id).length) await zip.add(`${base}-annotated.png`, await annotated(blob, visible(store, m.id), store.rotation(m.id), false));
     }
     onProgress(i, photos.length);
   }
-  const data = zipSync(files);
-  return {blob:new Blob([data], {type:'application/zip'}), name:dir + '.zip'};
+  return {blob:zip.blob('application/zip'), name:dir + '.zip'};
 }
 
 export function download({blob, name}) {

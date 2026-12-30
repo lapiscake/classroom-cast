@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.deployed/
 server/public/
 .wrangler/
 .npm-cache/
